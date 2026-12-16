@@ -173,7 +173,7 @@ with top[4]:
         _watch(start_run(DEAL, role=role), "The team is working")
         st.rerun()
 
-tabs = st.tabs(["Overview", "Findings", "Ask the Deal Lead", "Seller Q&A", f"{D['pack_names']['jurisdiction']} rules",
+tabs = st.tabs(["Overview", "Agent interactions", "Findings", "Ask the Deal Lead", "Seller Q&A", f"{D['pack_names']['jurisdiction']} rules",
                 "Graphs", "Data room", "Memo", "Audit trail"])
 
 
@@ -253,8 +253,108 @@ with tabs[0]:
                                                              tooltip=["category", "severity", "count"])
                        + base.mark_text().encode(text="count:Q"), width="stretch")
 
-# ------------------------------------------------------------------ findings
+# ------------------------------------------------------------------ agent interactions
 with tabs[1]:
+    import math
+
+    from app.interactions import agent_interactions
+
+    ia = agent_interactions(DEAL)
+    st.markdown("**How the agents worked together on this deal.** Each line is a real handoff from this run, "
+                "taken from shared deal memory; thicker lines carried more items. Hover a line or an agent for details.")
+    if not ia["has_run"]:
+        st.info("Press **Run full review** to see the agents interact.")
+    else:
+        W, H, R = 960, 600, 34
+        GCOL = {"assigns work": BLUE, "hands over results": GREEN, "challenges": RED}
+        RCOL = {"lead": "#191919", "intake": GREEN, "specialist": BLUE, "check": ORANGE, "external": GREY}
+        pos = {n["id"]: (n["x"] * W, n["y"] * H) for n in ia["nodes"]}
+        NAMES_IA = {n["id"]: n["name"] for n in ia["nodes"]}
+        pairs = {(e["source"], e["target"]) for e in ia["edges"]}
+        # one line per direction; two-way pairs sit side by side so both directions stay visible
+        lanes: dict[tuple, dict] = {}
+        for e in ia["edges"]:
+            ln = lanes.setdefault((e["source"], e["target"]), {"count": 0, "parts": [], "best": (0, "")})
+            ln["count"] += e["count"]
+            ln["parts"].append(f"{e['label']} ({e['count']})")
+            if e["count"] > ln["best"][0]:
+                ln["best"] = (e["count"], e["group"])
+            ln.setdefault("examples", []).extend(e["examples"][:1])
+        rows, arrows = [], []
+        for k, ((s_, t_), ln) in enumerate(lanes.items()):
+            (x1, y1), (x2, y2) = pos[s_], pos[t_]
+            L = math.hypot(x2 - x1, y2 - y1) or 1
+            nx_, ny_ = -(y2 - y1) / L, (x2 - x1) / L
+            off = 7 if (t_, s_) in pairs else 0
+            # bend a line outward when it would otherwise cut through another agent
+            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            bend = 0.0
+            for o, (ox, oy) in pos.items():
+                if o in (s_, t_):
+                    continue
+                tpar = ((ox - x1) * (x2 - x1) + (oy - y1) * (y2 - y1)) / L ** 2
+                if 0 < tpar < 1 and abs((ox - x1) * nx_ + (oy - y1) * ny_) < R + 40:
+                    away = 1 if ((mx - W / 2) * nx_ + (my - H / 2) * ny_) >= 0 else -1
+                    bend = away * 0.35 * L
+                    break
+            cx, cy = mx + nx_ * bend, my + ny_ * bend
+            pts = []
+            for i in range(41):
+                t = i / 40
+                bx = (1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t ** 2 * x2 + nx_ * off
+                by = (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t ** 2 * y2 + ny_ * off
+                pts.append((bx, by))
+            # trim the curve so it starts and ends at the circles' edges
+            pts = [p for p in pts if math.hypot(p[0] - x1, p[1] - y1) > R + 2 and math.hypot(p[0] - x2, p[1] - y2) > R + 8]
+            tip = {"from": NAMES_IA.get(s_, s_), "to": NAMES_IA.get(t_, t_), "what": "; ".join(ln["parts"]),
+                   "items": ln["count"], "example": (ln["examples"] or [""])[0], "group": ln["best"][1]}
+            w = 1.5 + 5.5 * math.sqrt(ln["count"] / max(v["count"] for v in lanes.values()))
+            rows += [{**tip, "edge": k, "i": i, "x": px, "y": py, "w": w} for i, (px, py) in enumerate(pts)]
+            (ax_, ay_), (bx_, by_) = pts[-2], pts[-1]
+            arrows.append({**tip, "x": bx_, "y": by_, "angle": math.degrees(math.atan2(by_ - ay_, bx_ - ax_)) + 90})
+        nodes = pd.DataFrame([{"x": pos[n["id"]][0], "y": pos[n["id"]][1], "agent": n["name"], "role": n["role"],
+                               "actions": n["activity"], "label": n["name"].split(" (")[0].replace(" Agent", "")}
+                              for n in ia["nodes"]])
+        lines = pd.DataFrame(rows)
+        heads = pd.DataFrame(arrows)
+        sx = alt.Scale(domain=[0, W], nice=False, zero=False)
+        sy = alt.Scale(domain=[H, 0], nice=False, zero=False)
+        ax = alt.Axis(labels=False, ticks=False, grid=False, title=None, domain=False)
+        gscale = alt.Scale(domain=list(GCOL), range=list(GCOL.values()))
+        tips = [alt.Tooltip("from:N"), alt.Tooltip("to:N"), alt.Tooltip("what:N"), alt.Tooltip("items:Q"),
+                alt.Tooltip("example:N")]
+        edge_layer = alt.Chart(lines).mark_line(opacity=0.85, strokeCap="round", interpolate="linear").encode(
+            x=alt.X("x:Q", scale=sx, axis=ax), y=alt.Y("y:Q", scale=sy, axis=ax), detail="edge:N", order="i:Q",
+            strokeWidth=alt.StrokeWidth("w:Q", legend=None, scale=None),
+            color=alt.Color("group:N", scale=gscale, legend=alt.Legend(title=None, orient="top")), tooltip=tips)
+        head_layer = alt.Chart(heads).mark_point(shape="triangle-up", filled=True, size=90, opacity=1).encode(
+            x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), angle=alt.Angle("angle:Q", scale=None),
+            color=alt.Color("group:N", scale=gscale, legend=None), tooltip=tips)
+        node_layer = alt.Chart(nodes).mark_circle(size=(2 * R) ** 2 * 0.62, opacity=1, stroke="white",
+                                                   strokeWidth=3).encode(
+            x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy),
+            fill=alt.Fill("role:N", scale=alt.Scale(domain=list(RCOL), range=list(RCOL.values())), legend=None),
+            tooltip=[alt.Tooltip("agent:N"), alt.Tooltip("actions:Q", title="actions logged")])
+        halo = alt.Chart(nodes).mark_text(dy=R + 12, fontSize=13, fontWeight="bold", stroke="white", strokeWidth=5,
+                                          strokeJoin="round").encode(
+            x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="label:N")
+        text_layer = alt.Chart(nodes).mark_text(dy=R + 12, fontSize=13, fontWeight="bold", color="#191919").encode(
+            x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="label:N")
+        count_layer = alt.Chart(nodes).mark_text(fontSize=12, color="white", fontWeight="bold").encode(
+            x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="actions:Q")
+        chart = (edge_layer + head_layer + node_layer + halo + text_layer + count_layer).properties(
+            width=W, height=H + 30).configure_view(strokeWidth=0)
+        st.altair_chart(chart, width="content")
+        st.caption("Agents: dark = Deal Lead, green = Librarian, blue = specialists, orange = Red Team and Guardrails.")
+        st.caption(f"{ia['total']} handoffs between {len(ia['nodes'])} agents. The number inside each agent is how many "
+                   "actions it logged (tool calls and events). The same links are written to the context graph as "
+                   "INTERACTS_WITH edges" + (" in Neo4j." if get_graph().subgraph(DEAL, "context", 1).get("backend") == "neo4j" else "."))
+        st.dataframe(pd.DataFrame([{"From": NAMES_IA[e["source"]], "To": NAMES_IA[e["target"]], "What": e["label"],
+                                    "Items": e["count"], "Example": (e["examples"] or [""])[0]} for e in ia["edges"]]),
+                     hide_index=True, width="stretch")
+
+# ------------------------------------------------------------------ findings
+with tabs[2]:
     if not findings:
         st.info("No findings yet.")
     for sev in ("High", "Medium", "Low"):
@@ -279,7 +379,7 @@ with tabs[1]:
         st.caption(f"{len(withheld)} drafts were withheld by the Red Team or the guardrails.")
 
 # ------------------------------------------------------------------ ask
-with tabs[2]:
+with tabs[3]:
     for t in [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-8:]:
         with st.chat_message("user" if t["kind"] == "question" else "assistant"):
             st.markdown(t["text"])
@@ -293,7 +393,7 @@ with tabs[2]:
         st.rerun()
 
 # ------------------------------------------------------------------ seller Q&A
-with tabs[3]:
+with tabs[4]:
     qs = mem.questions(DEAL)
     st.markdown(f"**{len(qs)} questions for the seller**, raised by the agents from gaps and discrepancies.")
     if qs:
@@ -317,7 +417,7 @@ with tabs[3]:
             st.rerun()
 
 # ------------------------------------------------------------------ rules
-with tabs[4]:
+with tabs[5]:
     r = rules()
     st.markdown(f"**{r['name']}** rule pack" + (f", checked {r['checked_on']}" if r.get("checked_on") else ""))
     st.caption("The agents read local rules from this pack instead of the model's memory, and cite them in each finding.")
@@ -327,7 +427,7 @@ with tabs[4]:
                 st.json({x: y for x, y in v.items() if x not in ("id", "title")})
 
 # ------------------------------------------------------------------ graphs
-with tabs[5]:
+with tabs[6]:
     import networkx as nx
 
     kind = st.radio("Graph", ["knowledge", "context"], horizontal=True,
@@ -355,7 +455,7 @@ with tabs[5]:
         st.info("Run the full review to build the graphs.")
 
 # ------------------------------------------------------------------ data room map
-with tabs[6]:
+with tabs[7]:
     m = workspace.deal_map()
     st.markdown(f"**How the Librarian read the room**: {len(m.get('documents', {}))} documents, "
                 f"{len(m.get('unclassified', []))} not recognised.")
@@ -371,13 +471,13 @@ with tabs[6]:
         st.caption("Not in this room: " + ", ".join((m.get("dataset_labels") or {}).get(x, x) for x in m["missing_datasets"]))
 
 # ------------------------------------------------------------------ memo and audit
-with tabs[7]:
+with tabs[8]:
     if memo:
         st.download_button("Download memo (.md)", memo["markdown"], file_name=f"{DEAL}_IC_memo.md")
         st.markdown(memo["markdown"])
     else:
         st.info("Run the full review to draft the memo.")
-with tabs[8]:
+with tabs[9]:
     a = mem.verify_audit(DEAL)
     st.markdown(f"Hash chain **{'intact' if a.get('intact') else 'BROKEN'}** · {a.get('entries', 0)} entries")
     log = mem.audit_log(DEAL, 300)

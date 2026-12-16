@@ -134,3 +134,16 @@ def test_seller_loop_closes_and_reopens(team_run):
     assert by_key["free_zone_non_qualifying_pct"] == "resolved"     # seller agrees with the data
     assert by_key["eosb_liability_m"] == "reopened"        # restates the provision with no evidence
     assert by_key["max_top20_contraction_pct"] == "reopened"   # own letter contradicts the answer
+
+
+def test_agent_interaction_graph(team_run):
+    from app.graphdb.store import get_graph
+    from app.interactions import agent_interactions
+
+    d = agent_interactions("t")
+    pairs = {(e["source"], e["target"]) for e in d["edges"]}
+    for s in ("financial", "legal", "commercial"):
+        assert ("deal_lead", s) in pairs and (s, "red_team") in pairs
+    assert ("guardrails", "deal_lead") in pairs
+    ctx = get_graph().subgraph(d["deal_id"], "context", 2000)
+    assert any(e["rel"] == "INTERACTS_WITH" for e in ctx["edges"])

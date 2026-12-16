@@ -386,6 +386,15 @@ def charts(deal_id: str) -> dict:
     return chart_data(deal_id)
 
 
+@app.get("/api/deals/{deal_id}/interactions")
+def interactions(deal_id: str) -> dict:
+    """Agent interaction graph: who handed what to whom, built from shared deal memory."""
+    from app.interactions import agent_interactions
+
+    _deal_or_404(deal_id)
+    return agent_interactions(deal_id)
+
+
 @app.get("/api/deals/{deal_id}/memo.md", response_class=PlainTextResponse)
 def memo_md(deal_id: str) -> str:
     m = get_memory().memo(deal_id)

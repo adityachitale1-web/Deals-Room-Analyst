@@ -1,3 +1,4 @@
+import type { Interactions } from "./components/AgentInteractions";
 import type { ActiveDeal, DealMap, DealSummary, Pack, AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, RulePack, Snapshot, TimelineEntry } from "./types";
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
@@ -20,6 +21,7 @@ export const api = {
   health: () => j<{ ok: boolean; llm: boolean; model: string | null; mode: string; graph: { backend: string; neo4j_error: string | null } }>("/api/health"),
   snapshot: (deal: string, role: string) => j<Snapshot>(`/api/deals/${deal}?role=${role}`),
   charts: (deal: string) => j<Charts>(`/api/deals/${deal}/charts`),
+  interactions: (deal: string) => j<Interactions>(`/api/deals/${deal}/interactions`),
   facts: (deal: string) => j<{ facts: Fact[]; discrepancies: Discrepancy[] }>(`/api/deals/${deal}/facts`),
   questions: (deal: string) => j<Question[]>(`/api/deals/${deal}/questions`),
   audit: (deal: string) => j<{ entries: AuditEntry[]; verification: { intact: boolean; entries: number; head?: string; broken_at?: number } }>(`/api/deals/${deal}/audit`),

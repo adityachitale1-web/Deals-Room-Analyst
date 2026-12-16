@@ -8,10 +8,11 @@ import { GraphView } from "./components/GraphView";
 import { AuditTrail, DataRoom, Markdown, RulesPanel, SellerQA } from "./components/Panels";
 import { ScoreGauge } from "./components/ScoreGauge";
 import { TooltipProvider } from "./components/Tooltip";
+import { AgentInteractions } from "./components/AgentInteractions";
 import { AGENTS, KIND_LABEL, ROLES } from "./meta";
 import type { ActiveDeal, AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
 
-const TABS = ["Deals & upload", "Overview", "Live team", "Findings", "Seller Q&A", "Local rules", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
+const TABS = ["Deals & upload", "Overview", "Live team", "Agent interactions", "Findings", "Seller Q&A", "Local rules", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
 type Tab = (typeof TABS)[number];
 const SUGGEST: Record<string, string[]> = {
   uae: ["Does the free zone entity still qualify for 0% corporate tax?", "Is the end-of-service gratuity fully provided?"],
@@ -212,6 +213,7 @@ export default function App() {
             </div>
           )}
 
+          {tab === "Agent interactions" && <AgentInteractions deal={DEAL} version={version} />}
           {tab === "Findings" && snap && <FindingsBoard findings={findings} debates={snap.debates} fresh={fresh} onOpen={setOpen} />}
           {tab === "Seller Q&A" && <SellerQA deal={DEAL} version={version} busy={running} onLoadRound={() => seller()} onSend={(a) => seller(a)} onOpenFinding={openById} />}
           {tab === "Local rules" && <RulesPanel findings={verified} onOpen={setOpen} />}

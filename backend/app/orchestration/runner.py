@@ -63,7 +63,18 @@ def active_run(deal_id: str) -> Run | None:
 
 def _invoke(run: Run, state: dict) -> None:
     TEAM_GRAPH.invoke({"deal_id": run.deal_id, "run_id": run.run_id, "drafted": [], **state}, {"recursion_limit": 80})
-    get_graph().flush()
+    _sync_interactions(run.deal_id)
+
+
+def _sync_interactions(deal_id: str) -> None:
+    """Write the agent interaction graph (who handed what to whom) into the context graph."""
+    from app.interactions import sync_to_graph
+
+    try:
+        sync_to_graph(deal_id)
+    except Exception as e:  # noqa: BLE001  (a drawing aid must never fail a run)
+        log.warning("Could not sync agent interactions: %s", e)
+        get_graph().flush()
 
 
 def start_run(deal_id: str, *, role: str | None = None, background: bool = True) -> Run:
@@ -149,7 +160,7 @@ def start_seller_review(deal_id: str, answers: list[dict], *, sender: str = "Sel
         run.emit({"type": "run_started", "agent": "red_team", "mode": "seller_qa", "answers": len(answers)})
         try:
             out = review_answers(deal_id, run.run_id, answers, sender=sender, date=date, role=role)
-            get_graph().flush()
+            _sync_interactions(deal_id)
             run.emit({"type": "seller_review_finished", "agent": "red_team", **out})
             run.emit({"type": "run_finished", "agent": "deal_lead"})
         except Exception as e:  # noqa: BLE001
