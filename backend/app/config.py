@@ -1,0 +1,65 @@
+"""Settings, read from environment variables or backend/.env.
+
+Every setting has a sensible default so the app runs with zero configuration.
+Without OPENAI_API_KEY the agents run in "offline mode": the analysis is still
+real (SQL over the data room, document search, Red Team checks) but the
+narrative text comes from templates instead of an LLM.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
+
+    openai_api_key: str = ""
+    openai_model_name: str = "gpt-5.4"
+    llm_timeout_s: float = 60.0
+
+    langfuse_host: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+
+    data_dir: Path = REPO_ROOT / "data"
+    work_dir: Path = REPO_ROOT / ".work"  # generated DuckDB files live here (git-ignored)
+
+    # Loop caps keep every run to a few minutes.
+    max_rework_rounds: int = 2
+    max_plan_rounds: int = 2
+    # Small pause between agent steps so the live UI is watchable. 0 in tests.
+    step_delay_s: float = 0.35
+
+    @property
+    def structured_dir(self) -> Path:
+        return self.data_dir / "structured"
+
+    @property
+    def unstructured_dir(self) -> Path:
+        return self.data_dir / "unstructured"
+
+    @property
+    def meetings_dir(self) -> Path:
+        return self.data_dir / "meetings"
+
+    @property
+    def dataroom_db(self) -> Path:
+        return self.work_dir / "dataroom.duckdb"
+
+    @property
+    def memory_db(self) -> Path:
+        return self.work_dir / "deal_memory.duckdb"
+
+    @property
+    def llm_enabled(self) -> bool:
+        return bool(self.openai_api_key)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
