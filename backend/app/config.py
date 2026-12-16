@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
 
+    neo4j_uri: str = ""
+    neo4j_username: str = "neo4j"
+    neo4j_password: str = ""
+
     data_dir: Path = REPO_ROOT / "data"
     work_dir: Path = REPO_ROOT / ".work"  # generated DuckDB files live here (git-ignored)
 
@@ -36,20 +40,16 @@ class Settings(BaseSettings):
     step_delay_s: float = 0.35
 
     @property
-    def structured_dir(self) -> Path:
-        return self.data_dir / "structured"
-
-    @property
-    def unstructured_dir(self) -> Path:
-        return self.data_dir / "unstructured"
+    def dataroom_dir(self) -> Path:
+        return self.data_dir / "dataroom"
 
     @property
     def meetings_dir(self) -> Path:
         return self.data_dir / "meetings"
 
     @property
-    def dataroom_db(self) -> Path:
-        return self.work_dir / "dataroom.duckdb"
+    def vdr_db(self) -> Path:
+        return self.work_dir / "vdr.duckdb"
 
     @property
     def memory_db(self) -> Path:

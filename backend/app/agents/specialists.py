@@ -1,35 +1,53 @@
-"""The four specialists: Financial, Commercial, Risk and Compliance, People and Operations.
+"""The three specialists: Financial & QoE, Legal & Contract Risk, Commercial & Market.
 
 Each works through the work items the Deal Lead assigned it:
-  - a playbook item runs the matching `Check` (SQL + documents),
-  - an ad-hoc item (from the Ask bar or the Red Team) is handled by an
-    LLM-written SQL query, with document search as the offline fallback.
-Rework requests from the Red Team add corroborating evidence.
+  - a playbook item runs the matching `Check` through the ToolBelt,
+  - an ad-hoc item (a question nobody planned for) gets an LLM-written SQL
+    query over the data room, with hybrid search as the offline fallback.
+    If nothing relevant exists, the answer is an explicit "Not found in VDR".
+
+Every finding lands in shared deal memory, every number it established goes
+to the fact store (which raises discrepancies by itself), and the context
+graph records which task, tool calls and documents produced it. Legal
+findings also add Clause nodes to the knowledge graph, so the Commercial
+agent can later ask "which top customers can walk on a change of control?".
 """
 from __future__ import annotations
 
 import json
-import re
 
 from app.agents.context import emit, pace
-from app.agents.playbook import BY_ID, OWNERS, ev_search
-from app.data.dataroom import schema_text
+from app.agents.playbook import BY_ID, CATEGORY, OWNERS
+from app.agents.toolbelt import ToolBelt, belt, ev_sql
+from app.agents.trace import finding_node, task_node
+from app.graphdb.store import get_graph
 from app.llm import ask_json, llm_available
+from app.memory.facts import record_fact
 from app.memory.store import get_memory
-from app.tools.sql import SQLError, run_sql
+from app.tools.sql import SQLError, schema_text
+from app.vdr.retrieval import tokenize
+
+GENERIC = {"is", "there", "any", "what", "the", "a", "an", "of", "in", "on", "to", "and", "or", "for", "how", "much",
+           "does", "do", "we", "they", "it", "its", "are", "was", "be", "which", "who", "risk", "risks", "issue",
+           "issues", "company", "target", "technova", "main", "key", "about", "have", "has", "our", "their", "this"}
 
 FOCUS = {
-    "financial": "revenue quality, margins, cost anomalies, capex, cash and accounting treatment",
-    "commercial": "customers, concentration, churn, renewals, contracts and the sales pipeline",
-    "risk": "audit findings, security incidents, vendors, data-protection and regulatory compliance",
-    "people": "employees, compensation, attrition, on-call load, key-person risk and training",
+    "financial": "historical income statement, balance sheet and cash flow, quality of earnings and add-backs, "
+                 "working capital, debt, capex, cohort retention; all arithmetic in deterministic tools",
+    "legal": "customer, supplier, lease, debt, employment and transaction agreements: change of control, indemnities, "
+             "exclusivity, most-favoured-customer, auto-renewal; tax disputes; compliance, audit and data protection",
+    "commercial": "the management deck's growth story against customer concentration, cohorts, pipeline, renewals, "
+                  "churn signals and external market benchmarks",
 }
 
 OWNER_KEYWORDS = {
-    "financial": ["revenue", "margin", "ebitda", "cost", "capex", "cash", "profit", "ledger", "expense", "financial", "budget"],
-    "commercial": ["customer", "churn", "renewal", "contract", "pipeline", "concentration", "arr", "sales", "account"],
-    "risk": ["vendor", "audit", "breach", "security", "compliance", "dpa", "privacy", "incident", "soc", "iso", "regulat", "legal"],
-    "people": ["employee", "people", "staff", "burnout", "on-call", "oncall", "attrition", "salary", "esop", "talent", "training", "hr"],
+    "financial": ["revenue", "margin", "ebitda", "cost", "capex", "cash", "profit", "ledger", "expense", "financial",
+                  "qoe", "add-back", "addback", "debt", "loan", "working capital", "nrr", "retention", "esop", "earnings"],
+    "legal": ["contract", "clause", "change of control", "change-of-control", "indemn", "exclusiv", "mfn", "favoured",
+              "renewal", "spa", "lease", "tax", "legal", "audit", "breach", "security", "dpa", "privacy", "compliance",
+              "vendor", "supplier", "agreement", "covenant"],
+    "commercial": ["customer", "churn", "concentration", "arr", "pipeline", "growth", "market", "benchmark", "peer",
+                   "valuation", "multiple", "deck", "cim", "account manager", "sales", "cohort"],
 }
 
 
@@ -41,102 +59,83 @@ def owner_for(text: str) -> str:
 
 
 def _polish(owner: str, findings: list[dict]) -> None:
-    """Let the LLM rewrite the 'so what' in plain language for a newcomer to PE."""
+    """Let the LLM rewrite the 'so what' in plain language. Numbers are never touched."""
     if not findings or not llm_available():
         return
     payload = [{"id": f["finding_id"], "title": f["title"], "claim": f["claim"], "so_what": f["so_what"]} for f in findings]
     out = ask_json(
-        f"You are the {OWNERS[owner]} on a private equity due-diligence team. For each finding, write a "
-        "'so_what' of at most two sentences in plain English that a newcomer to private equity understands: "
-        "why it matters to a buyer and what to do about it. Never change any number.",
+        f"You are the {OWNERS[owner]} on a private equity due-diligence team. For each finding, write a 'so_what' of "
+        "at most two sentences in plain English that a newcomer to private equity understands: why it matters to a "
+        "buyer and what to do about it. Never introduce or change a number.",
         json.dumps({"findings": payload}) + '\nReturn {"findings":[{"id":..., "so_what":...}]}',
     )
-    if not out:
-        return
     mem = get_memory()
-    for item in out.get("findings", []):
+    for item in (out or {}).get("findings", []):
         if item.get("id") and item.get("so_what"):
             mem.update_finding(item["id"], so_what=item["so_what"])
 
 
-def _adhoc(owner: str, question: str) -> dict | None:
-    """Answer an open question with an LLM-written SQL query, or document search offline."""
+def _adhoc(owner: str, question: str) -> dict:
+    """Open question: LLM-written SQL (validated, read-only, permission-checked), else hybrid search, else a gap."""
+    b = belt()
     if llm_available():
-        system = (
-            f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. "
-            "Write ONE DuckDB SELECT query over this data room schema that answers the task. "
-            "Money columns ending _inr_lakhs are INR lakhs; financial_transactions.amount is INR crores.\n"
-            f"Schema:\n{schema_text()}\n"
-            'Return {"sql": "...", "why": "..."}'
-        )
+        system = (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
+                  "SELECT over this data room schema that answers the task. Money columns ending _inr_lakhs are INR "
+                  "lakhs; financial_transactions.amount is INR crores. If the schema cannot answer it, return sql null.\n"
+                  f"Schema:\n{schema_text(b.role)}\n" 'Return {"sql": "..." or null, "why": "..."}')
         user = f"Task: {question}"
         for _ in range(2):
             plan = ask_json(system, user)
             if not plan or not plan.get("sql"):
                 break
             try:
-                res = run_sql(plan["sql"], limit=30)
-            except SQLError as e:
-                user = f"Task: {question}\nYour previous SQL failed: {e}\nSQL was: {plan['sql']}\nFix it."
+                e = ev_sql(plan["sql"], plan.get("why") or "Ad-hoc analysis", limit=30)
+            except (SQLError, PermissionError) as err:
+                user = f"Task: {question}\nYour previous SQL failed: {err}\nSQL was: {plan['sql']}\nFix it."
                 continue
-            summary = ask_json(
+            s = ask_json(
                 f"You are the {OWNERS[owner]}. Turn the query result into one due-diligence finding. Use only numbers "
-                "present in the rows. severity is High, Medium or Low; kind is risk, strength or observation.",
-                json.dumps({"task": question, "sql": plan["sql"], "columns": res["columns"], "rows": res["rows"][:30]})
-                + '\nReturn {"title":..., "claim":..., "so_what":..., "severity":..., "kind":...}',
-            )
-            if summary and summary.get("title"):
-                return {
-                    **{k: summary.get(k) for k in ("title", "claim", "so_what")},
-                    "severity": summary.get("severity", "Medium") if summary.get("severity") in ("High", "Medium", "Low") else "Medium",
-                    "kind": summary.get("kind", "observation"),
-                    "metric": {"rows": res["row_count"]},
-                    "evidence": [{"type": "sql", "note": plan.get("why", "Ad-hoc analysis"), "sql": plan["sql"],
-                                  "columns": res["columns"], "rows": res["rows"][:10]}],
-                }
-    # Offline fallback 1: if the task names a ledger line (e.g. "GPU compute"), show its trend.
-    ledger = _ledger_trend(question)
-    if ledger:
-        return ledger
-    # Offline fallback 2: best document passage, clearly marked as an observation.
-    e = ev_search(question, "Most relevant passage in the data room")
-    if not e:
-        return None
-    return {
-        "title": f"Document review: {question[:70]}",
-        "kind": "observation", "severity": "Low",
-        "claim": f"The most relevant passage is in {e['doc']} (page {e['page']}): \"{e['quote'][:220]}...\"",
-        "so_what": "This is a document lead, not a computed result. Add an OpenAI key for a full SQL analysis.",
-        "metric": {}, "evidence": [e],
-    }
+                "present in the rows; do no arithmetic yourself. severity is High, Medium or Low; kind is risk, strength "
+                "or observation.",
+                json.dumps({"task": question, "sql": e["sql"], "columns": e["columns"], "rows": e["rows"][:30]}, default=str)
+                + '\nReturn {"title":..., "claim":..., "so_what":..., "severity":..., "kind":...}')
+            if s and s.get("title"):
+                return {**{k: s.get(k, "") for k in ("title", "claim", "so_what")},
+                        "severity": s.get("severity") if s.get("severity") in ("High", "Medium", "Low") else "Medium",
+                        "kind": s.get("kind") if s.get("kind") in ("risk", "strength", "observation") else "observation",
+                        "metric": {"rows": len(e["rows"])}, "evidence": [e]}
+    res = b.search(question, k=3)
+    terms = set(tokenize(question)) - GENERIC
+    if res["found"] and terms:  # lexical sanity check: a hit must share a content word with the question
+        res["results"] = [h for h in res["results"] if terms & set(tokenize(h["quote"] + " " + (h.get("section") or "")))]
+        res["found"] = bool(res["results"])
+    if not res["found"]:
+        return {"title": f"Not found in VDR: {question[:80]}", "kind": "gap", "severity": "Low",
+                "claim": f"Nothing in the data room answers this. Searched {', '.join(res.get('searched_folders') or [])}"
+                         + (f"; {res['restricted_matches']} restricted passages were not visible to this role." if res.get("restricted_matches") else "."),
+                "so_what": "Ask the seller for it rather than guess. It is now in the Q&A tracker.",
+                "metric": {}, "evidence": [{"type": "gap", "note": "Not found in VDR", "query": question,
+                                            "searched_folders": res.get("searched_folders")}]}
+    top = res["results"][0]
+    return {"title": f"Document lead: {question[:80]}", "kind": "observation", "severity": "Low",
+            "claim": f"The closest passage is in {top['file']}" + (f" (page {top['page']})" if top.get("page") else "")
+                     + f": \"{top['quote'][:240]}\"",
+            "so_what": "This is a document lead, not a computed result. With an OpenAI key the specialist writes a query for it.",
+            "metric": {}, "evidence": [{**h, "note": "Hybrid search hit"} for h in res["results"][:2]]}
 
 
-def _ledger_trend(question: str) -> dict | None:
-    words = set(re.findall(r"[a-z]+", question.lower())) - {"and", "the", "of", "costs", "cost", "into", "dig", "spend"}
-    subs = [r[0] for r in run_sql("SELECT DISTINCT subcategory FROM financial_transactions")["rows"]]
-    best = max(subs, key=lambda s: len(words & set(s.lower().split())), default=None)
-    if not best or not words & set(best.lower().split()):
-        return None
-    safe = best.replace("'", "''")
-    sql = (f"SELECT period_quarter, category, ROUND(SUM(amount),2) AS amount_cr FROM financial_transactions "
-           f"WHERE subcategory='{safe}' GROUP BY 1, 2 ORDER BY 1")
-    res = run_sql(sql)
-    if not res["rows"]:
-        return None
-    first, last = res["rows"][0][2], res["rows"][-1][2]
-    change = round(100 * (last - first) / first, 1) if first else 0
-    return {
-        "title": f"{best}: INR {last} cr in the latest quarter ({change:+}% vs first)",
-        "kind": "observation", "severity": "Low",
-        "claim": f"{best} moved from INR {first} cr in {res['rows'][0][0]} to INR {last} cr in {res['rows'][-1][0]} ({change:+}%).",
-        "so_what": "A trend to compare against management's budget commentary.",
-        "metric": {"first": first, "last": last, "change_pct": change},
-        "evidence": [{"type": "sql", "note": f"{best} by quarter, general ledger", "sql": sql,
-                      "columns": res["columns"], "rows": res["rows"]}],
-    }
+def _clauses_to_graph(deal_id: str, f: dict, clauses: list[dict]) -> None:
+    g = get_graph()
+    for c in clauses:
+        k = g.node(deal_id, "Contract", c["file"])
+        cl = g.node(deal_id, "Clause", f"{c['clause_type']}:{c['file']}", name=c["clause_type"].replace("_", " "),
+                    clause_type=c["clause_type"], text=c["quote"][:400],
+                    citation={"file": c["file"], "page": c.get("page"), "bbox": c.get("bbox")})
+        g.edge(k, "CONTAINS", cl)
+        g.edge(cl, "FLAGGED_IN", g.node(deal_id, "Finding", f["finding_id"]))
 
 
-def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str]) -> list[str]:
+def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str], role: str | None = None) -> list[str]:
     mem = get_memory()
     items = [w for w in mem.work_items(deal_id) if w["item_id"] in set(item_ids)]
     emit("agent_status", owner, status="working", detail=f"{len(items)} work items")
@@ -144,56 +143,80 @@ def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str]) -
     for w in items:
         emit("work_started", owner, item_id=w["item_id"], title=w["title"])
         mem.set_work_item_status(w["item_id"], "in_progress")
+        tuid = task_node(deal_id, w)
+        check = BY_ID.get(w.get("check_id") or "")
+        kw = {"role": role} if role else {}
         try:
-            draft = BY_ID[w["check_id"]].run() if w.get("check_id") else _adhoc(owner, w["title"])
+            with ToolBelt(deal_id, run_id, owner, tuid, **kw):
+                try:
+                    draft = check.run() if check else _adhoc(owner, w["title"])
+                except PermissionError as e:   # permission boundary enforced at retrieval time
+                    emit("permission_denied", owner, item_id=w["item_id"], detail=str(e))
+                    draft = {"title": f"Restricted for this role: {w['title']}", "kind": "gap", "severity": "Low",
+                             "claim": f"{e}. The agent did not read it; a clean-team member must review this item.",
+                             "so_what": "Permission boundaries are enforced when data is retrieved, not just hidden in the UI.",
+                             "metric": {}, "evidence": [{"type": "gap", "note": "Permission boundary", "detail": str(e)}]}
+                pace()
+                if not draft:
+                    mem.set_work_item_status(w["item_id"], "no_issue")
+                    emit("work_done", owner, item_id=w["item_id"], result="Nothing material found")
+                    continue
+                f = mem.add_finding(deal_id, run_id, {
+                    **{k: v for k, v in draft.items() if k not in ("facts", "clauses", "restricted")},
+                    "owner": owner, "check_id": check.id if check else f"ADHOC-{w['item_id']}",
+                    "category": CATEGORY[owner], "confidence": 0.5})
+                finding_node(deal_id, f, tuid)
+                for fact in draft.get("facts") or []:
+                    record_fact(deal_id, run_id, agent=owner, finding_id=f["finding_id"], **fact)
+                if draft.get("clauses"):
+                    _clauses_to_graph(deal_id, f, draft["clauses"])
+                if draft.get("kind") == "gap" and not draft["title"].startswith("Restricted"):
+                    mem.add_question(deal_id, run_id, {"question": f"Please provide information on: {w['title']}",
+                                                       "category": "Missing information", "priority": "Medium",
+                                                       "owner": owner, "source": "not_found", "linked_id": f["finding_id"]})
         except Exception as e:  # noqa: BLE001 - one broken check must not sink the run
             emit("work_error", owner, item_id=w["item_id"], error=str(e))
             mem.set_work_item_status(w["item_id"], "error")
             continue
-        pace()
-        if not draft:
-            mem.set_work_item_status(w["item_id"], "no_issue")
-            emit("work_done", owner, item_id=w["item_id"], result="Nothing material found")
-            continue
-        check = BY_ID.get(w.get("check_id") or "")
-        f = mem.add_finding(deal_id, run_id, {
-            **draft, "owner": owner, "check_id": w.get("check_id") or f"ADHOC-{w['item_id']}",
-            "category": check.category if check else {"financial": "Financial", "commercial": "Commercial",
-                                                      "risk": "Risk & Compliance", "people": "People & Operations"}[owner],
-            "confidence": 0.5,
-        })
         created.append(f)
         mem.set_work_item_status(w["item_id"], "done")
-        emit("finding_drafted", owner, item_id=w["item_id"], finding=f)
+        emit("finding_drafted", owner, item_id=w["item_id"], finding=mem.get_finding(f["finding_id"]))
     _polish(owner, created)
     for f in created:
         emit("finding_updated", owner, finding=mem.get_finding(f["finding_id"]))
+    get_graph().flush()
     emit("agent_status", owner, status="done", detail=f"{len(created)} findings drafted")
     return [f["finding_id"] for f in created]
 
 
 def rework(deal_id: str, run_id: str, owner: str, finding_ids: list[str]) -> list[str]:
-    """Answer the Red Team's 'weak evidence' challenges by finding a second source."""
+    """Answer the Red Team's 'weak evidence' challenges by finding an independent second source."""
     mem = get_memory()
     emit("agent_status", owner, status="working", detail=f"Reworking {len(finding_ids)} challenged findings")
     done = []
     for fid in finding_ids:
         f = mem.get_finding(fid)
-        check = BY_ID.get(f["check_id"]) if f else None
+        if not f:
+            continue
+        check = BY_ID.get(f["check_id"])
         extra: list[dict] = []
-        if check and check.corroborate:
-            try:
-                extra = [e for e in check.corroborate(f) if e]
-            except Exception as e:  # noqa: BLE001
-                emit("work_error", owner, finding_id=fid, error=str(e))
-        if not extra and f:
-            hit = ev_search(f["title"] + " " + f["claim"], "Corroborating passage")
-            if hit and all(hit.get("quote") != e.get("quote") for e in f["evidence"]):
-                extra = [hit]
+        with ToolBelt(deal_id, run_id, owner):
+            if check and check.corroborate:
+                try:
+                    extra = [e for e in check.corroborate(f) if e]
+                except Exception as e:  # noqa: BLE001
+                    emit("work_error", owner, finding_id=fid, error=str(e))
+            if not extra:
+                cited = {e.get("file") for e in f["evidence"]}
+                res = belt().search(f["title"] + " " + f["claim"], k=5)
+                hit = next((h for h in res["results"] if h["file"] not in cited), None)
+                if hit:
+                    extra = [{**hit, "note": "Corroborating passage (independent document)"}]
         pace()
         f = mem.update_finding(fid, evidence=f["evidence"] + extra, rework_count=f["rework_count"] + 1)
+        finding_node(deal_id, f)
         emit("finding_reworked", owner, finding=f, added=len(extra))
         done.append(fid)
+    get_graph().flush()
     emit("agent_status", owner, status="done", detail="Rework submitted")
     return done
-

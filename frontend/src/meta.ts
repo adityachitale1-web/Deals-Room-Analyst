@@ -1,23 +1,20 @@
 export const AGENTS: Record<string, { name: string; short: string; role: string }> = {
-  deal_lead: { name: "Deal Lead", short: "DL", role: "Plans, assigns, decides" },
-  intake: { name: "Intake Analyst", short: "IN", role: "Maps the data room" },
-  financial: { name: "Financial Analyst", short: "FI", role: "Revenue quality, margins, costs" },
-  commercial: { name: "Commercial Analyst", short: "CO", role: "Customers, churn, contracts" },
-  risk: { name: "Risk & Compliance", short: "RC", role: "Audit, security, vendors, privacy" },
-  people: { name: "People & Ops", short: "PO", role: "Key people, burnout, attrition" },
-  red_team: { name: "Red Team", short: "RT", role: "Challenges every finding" },
-  verifier: { name: "Verifier", short: "VE", role: "Re-runs evidence, keeps or drops" },
-  memo_writer: { name: "Memo Writer", short: "MW", role: "IC memo, score, questions" },
+  deal_lead: { name: "Deal Lead", short: "DL", role: "Splits questions, routes work, merges the memo" },
+  librarian: { name: "Data Room Librarian", short: "LB", role: "Files, versions, gaps, knowledge graph" },
+  financial: { name: "Financial & QoE", short: "FQ", role: "Statements, add-backs, debt, cohorts" },
+  legal: { name: "Legal & Contract Risk", short: "LC", role: "CoC, indemnities, MFN, tax, compliance" },
+  commercial: { name: "Commercial & Market", short: "CM", role: "Deck vs concentration, pipeline, market" },
+  red_team: { name: "Red Team", short: "RT", role: "Tests management's claims" },
+  guardrails: { name: "Guardrails", short: "GR", role: "Citations, re-runs, versions" },
 };
 
-export const WORKSTREAMS = [
-  { owner: "financial", category: "Financial", color: "var(--series-1)" },
-  { owner: "commercial", category: "Commercial", color: "var(--series-2)" },
-  { owner: "risk", category: "Risk & Compliance", color: "var(--series-3)" },
-  { owner: "people", category: "People & Operations", color: "var(--series-4)" },
+export const SPECIALISTS = [
+  { owner: "financial", category: "Financial & QoE", color: "var(--series-1)" },
+  { owner: "legal", category: "Legal & Contract", color: "var(--series-2)" },
+  { owner: "commercial", category: "Commercial & Market", color: "var(--series-3)" },
 ];
 
-export const SEV_ICON: Record<string, string> = { High: "▲", Medium: "◆", Low: "●", Strength: "✓", Info: "i" };
+export const SEV_ICON: Record<string, string> = { High: "▲", Medium: "◆", Low: "●", Strength: "✓", Info: "i", Gap: "?", Restricted: "🔒" };
 
 export const KIND_LABEL: Record<string, string> = {
   contradiction: "Contradiction",
@@ -25,3 +22,11 @@ export const KIND_LABEL: Record<string, string> = {
   missed_angle: "Missed angle",
   question: "IC question",
 };
+
+export const ROLES = [
+  { id: "clean_team", label: "Clean team" },
+  { id: "deal_team", label: "Deal team" },
+];
+
+export const fmt = (v: number | null | undefined, unit = "") =>
+  v === null || v === undefined ? "–" : `${Number.isInteger(v) ? v : Number(v.toFixed(2))}${unit}`;

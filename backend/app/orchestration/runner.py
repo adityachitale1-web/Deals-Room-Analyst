@@ -1,22 +1,22 @@
-"""Starts analysis runs in a background thread and fans their events out to
-any number of listeners (the SSE stream in the browser, tests, the CLI)."""
+"""Starts team runs in a background thread and fans their events out to any
+number of listeners (the SSE stream in the browser, tests, the CLI)."""
 from __future__ import annotations
 
 import logging
-import queue
 import threading
 from typing import Iterator
 
 from app.agents.context import set_context
-from app.graph.team import EMITTERS, TEAM_GRAPH
+from app.graphdb.store import get_graph
 from app.memory.store import get_memory, new_id
+from app.orchestration.team import EMITTERS, TEAM_GRAPH
 
 log = logging.getLogger(__name__)
 
 
 class Run:
-    def __init__(self, deal_id: str, run_id: str):
-        self.deal_id, self.run_id = deal_id, run_id
+    def __init__(self, deal_id: str, run_id: str, kind: str = "full"):
+        self.deal_id, self.run_id, self.kind = deal_id, run_id, kind
         self.events: list[dict] = []
         self.done = threading.Event()
         self._cond = threading.Condition()
@@ -37,17 +37,22 @@ class Run:
                     self._cond.wait(timeout)
                 batch = self.events[i:]
             if batch:
-                for ev in batch:
-                    yield ev
+                yield from batch
                 i += len(batch)
             elif self.done.is_set():
                 return
             else:
                 yield None
 
+    def finish(self) -> None:
+        self.done.set()
+        with self._cond:
+            self._cond.notify_all()
+        EMITTERS.pop(self.run_id, None)
+
 
 RUNS: dict[str, Run] = {}
-_ACTIVE: dict[str, str] = {}  # deal_id -> run_id
+_ACTIVE: dict[str, str] = {}  # deal_id -> run_id of the running full review
 _lock = threading.Lock()
 
 
@@ -56,13 +61,18 @@ def active_run(deal_id: str) -> Run | None:
     return RUNS.get(rid) if rid else None
 
 
-def start_run(deal_id: str, mandate: str, *, background: bool = True) -> Run:
+def _invoke(run: Run, state: dict) -> None:
+    TEAM_GRAPH.invoke({"deal_id": run.deal_id, "run_id": run.run_id, "drafted": [], **state}, {"recursion_limit": 80})
+
+
+def start_run(deal_id: str, *, role: str | None = None, background: bool = True) -> Run:
     with _lock:
         cur = active_run(deal_id)
         if cur and not cur.done.is_set():
             return cur
         mem = get_memory()
         mem.reset_analysis(deal_id)
+        get_graph().clear_deal(deal_id)
         run = Run(deal_id, new_id("run"))
         RUNS[run.run_id] = run
         _ACTIVE[deal_id] = run.run_id
@@ -72,10 +82,9 @@ def start_run(deal_id: str, mandate: str, *, background: bool = True) -> Run:
         set_context(deal_id, run.emit)
         mem = get_memory()
         mem.set_deal_status(deal_id, "running")
-        run.emit({"type": "run_started", "agent": "deal_lead", "mandate": mandate})
+        run.emit({"type": "run_started", "agent": "deal_lead", "mode": "full"})
         try:
-            TEAM_GRAPH.invoke({"deal_id": deal_id, "run_id": run.run_id, "mandate": mandate, "drafted": []},
-                              {"recursion_limit": 60})
+            _invoke(run, {"question": None, "role": role})
             mem.set_deal_status(deal_id, "complete")
             run.emit({"type": "run_finished", "agent": "deal_lead"})
         except Exception as e:  # noqa: BLE001
@@ -83,10 +92,7 @@ def start_run(deal_id: str, mandate: str, *, background: bool = True) -> Run:
             mem.set_deal_status(deal_id, "failed")
             run.emit({"type": "run_failed", "agent": "deal_lead", "error": str(e)})
         finally:
-            run.done.set()
-            with run._cond:
-                run._cond.notify_all()
-            EMITTERS.pop(run.run_id, None)
+            run.finish()
 
     if background:
         threading.Thread(target=work, daemon=True, name=f"run-{run.run_id}").start()
@@ -95,24 +101,31 @@ def start_run(deal_id: str, mandate: str, *, background: bool = True) -> Run:
     return run
 
 
-def start_ask(deal_id: str, question: str, *, background: bool = True) -> Run:
+def start_ask(deal_id: str, question: str, *, role: str | None = None, background: bool = True) -> Run:
     """Ask-bar questions stream through the same event mechanism as a full run."""
-    from app.agents.ask import answer_question
+    from app.agents.ask import answer_from_memory, route
 
-    run = Run(deal_id, new_id("ask"))
+    run = Run(deal_id, new_id("ask"), kind="ask")
     RUNS[run.run_id] = run
+    EMITTERS[run.run_id] = run.emit
 
     def work():
         set_context(deal_id, run.emit)
         try:
-            answer_question(deal_id, question)
+            r = route(question)
+            if r == "recall":
+                answer_from_memory(deal_id, question, role)
+            else:
+                get_memory().add_timeline(deal_id, "question", question, speaker="Deal team")
+                run.emit({"type": "ask_received", "agent": "deal_lead", "question": question})
+                run.emit({"type": "ask_routed", "agent": "deal_lead", "route": "team"})
+                _invoke(run, {"question": question, "role": role})
+            run.emit({"type": "run_finished", "agent": "deal_lead"})
         except Exception as e:  # noqa: BLE001
             log.exception("Ask failed")
             run.emit({"type": "run_failed", "agent": "deal_lead", "error": str(e)})
         finally:
-            run.done.set()
-            with run._cond:
-                run._cond.notify_all()
+            run.finish()
 
     if background:
         threading.Thread(target=work, daemon=True, name=f"ask-{run.run_id}").start()

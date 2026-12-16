@@ -8,7 +8,7 @@ import re
 from rank_bm25 import BM25Okapi
 
 from app.memory.store import get_memory
-from app.tools.docs import tokenize
+from app.vdr.retrieval import tokenize
 
 _STOP = {"the", "a", "an", "of", "in", "on", "to", "and", "or", "is", "was", "what", "did", "about", "say",
          "said", "for", "at", "by", "with", "it", "be", "are", "we", "our", "they", "their", "that", "this",

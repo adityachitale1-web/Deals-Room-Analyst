@@ -1,4 +1,4 @@
-import type { AgentEvent, Charts, Snapshot } from "./types";
+import type { AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, Snapshot } from "./types";
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
@@ -7,28 +7,30 @@ async function j<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => j<{ ok: boolean; llm: boolean; model: string | null; mode: string }>("/api/health"),
-  snapshot: (deal: string) => j<Snapshot>(`/api/deals/${deal}`),
+  health: () => j<{ ok: boolean; llm: boolean; model: string | null; mode: string; graph: { backend: string; neo4j_error: string | null } }>("/api/health"),
+  snapshot: (deal: string, role: string) => j<Snapshot>(`/api/deals/${deal}?role=${role}`),
   charts: (deal: string) => j<Charts>(`/api/deals/${deal}/charts`),
-  run: (deal: string, mandate?: string) =>
-    j<{ run_id: string }>(`/api/deals/${deal}/run`, { method: "POST", body: JSON.stringify({ mandate }) }),
-  ask: (deal: string, question: string) =>
-    j<{ run_id: string }>(`/api/deals/${deal}/ask`, { method: "POST", body: JSON.stringify({ question }) }),
-  addMeeting: (deal: string, body: { text: string; title?: string; date?: string }) =>
-    j(`/api/deals/${deal}/meetings`, { method: "POST", body: JSON.stringify(body) }),
+  facts: (deal: string) => j<{ facts: Fact[]; discrepancies: Discrepancy[] }>(`/api/deals/${deal}/facts`),
+  questions: (deal: string) => j<Question[]>(`/api/deals/${deal}/questions`),
+  audit: (deal: string) => j<{ entries: AuditEntry[]; verification: { intact: boolean; entries: number; head?: string; broken_at?: number } }>(`/api/deals/${deal}/audit`),
+  graph: (deal: string, kind: "knowledge" | "context") => j<GraphData>(`/api/deals/${deal}/graph?kind=${kind}`),
+  dataroom: (role: string) => j<{ documents: DocRow[]; overrides: Override[] }>(`/api/dataroom?role=${role}`),
+  blocks: (file: string, role: string, page?: number) =>
+    j<{ file: string; blocks: { page: number; kind: string; section: string; text: string; bbox: string }[] }>(
+      `/api/dataroom/blocks?file=${encodeURIComponent(file)}&role=${role}${page ? `&page=${page}` : ""}`),
+  cells: (file: string, sheet: string, range: string, role: string) =>
+    j<{ cells: { address: string; value: string; formula: string | null; label: string }[] }>(
+      `/api/dataroom/cells?file=${encodeURIComponent(file)}&sheet=${encodeURIComponent(sheet)}&range=${range}&role=${role}`),
+  run: (deal: string, role: string) => j<{ run_id: string }>(`/api/deals/${deal}/run`, { method: "POST", body: JSON.stringify({ role }) }),
+  ask: (deal: string, question: string, role: string) =>
+    j<{ run_id: string }>(`/api/deals/${deal}/ask`, { method: "POST", body: JSON.stringify({ question, role }) }),
 };
 
 /** Subscribe to a run's live event stream. Returns an unsubscribe function. */
 export function streamRun(runId: string, onEvent: (e: AgentEvent) => void, onEnd: () => void): () => void {
   const es = new EventSource(`/api/runs/${runId}/events`);
   es.addEventListener("agent", (m) => onEvent(JSON.parse((m as MessageEvent).data)));
-  es.addEventListener("end", () => {
-    es.close();
-    onEnd();
-  });
-  es.onerror = () => {
-    es.close();
-    onEnd();
-  };
+  es.addEventListener("end", () => { es.close(); onEnd(); });
+  es.onerror = () => { es.close(); onEnd(); };
   return () => es.close();
 }

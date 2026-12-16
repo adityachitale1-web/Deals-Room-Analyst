@@ -1,0 +1,162 @@
+"""Formula-aware spreadsheet reading.
+
+openpyxl gives us formulas but not their values (files written by code have no
+cached results), so this module evaluates the simple arithmetic formulas a
+financial model uses: cell references (also across sheets), + - * / ( ),
+SUM over ranges and ROUND. Anything fancier is left unevaluated and flagged.
+
+It also finds hardcoded overrides: a typed number sitting where the
+surrounding cells are formulas. In diligence, that is often a finding.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+
+import openpyxl
+from openpyxl.formula.translate import Translator
+from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
+
+REF = re.compile(r"(?:(?P<sheet>[A-Za-z_][A-Za-z0-9_]*)!)?\$?(?P<col>[A-Z]{1,3})\$?(?P<row>\d+)")
+RANGE = re.compile(r"(?:(?P<sheet>[A-Za-z_][A-Za-z0-9_]*)!)?(?P<a>\$?[A-Z]{1,3}\$?\d+):(?P<b>\$?[A-Z]{1,3}\$?\d+)")
+
+
+@dataclass
+class Cell:
+    sheet: str
+    address: str
+    row: int
+    col: int
+    raw: object            # typed value, or the formula string
+    formula: str | None
+    value: object = None   # evaluated value
+
+
+class Workbook:
+    def __init__(self, path: str):
+        wb = openpyxl.load_workbook(path, data_only=False)
+        self.cells: dict[tuple[str, str], Cell] = {}
+        self.sheets = wb.sheetnames
+        for ws in wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    if c.value is None:
+                        continue
+                    f = c.value if isinstance(c.value, str) and c.value.startswith("=") else None
+                    self.cells[(ws.title, c.coordinate)] = Cell(ws.title, c.coordinate, c.row, c.column, c.value, f)
+        self._busy: set = set()
+        for key in list(self.cells):
+            self.value(*key)
+
+    def value(self, sheet: str, addr: str):
+        addr = addr.replace("$", "")
+        c = self.cells.get((sheet, addr))
+        if c is None:
+            return 0
+        if c.formula is None:
+            c.value = c.raw
+            return c.value
+        if c.value is not None:
+            return c.value
+        if (sheet, addr) in self._busy:
+            return None
+        self._busy.add((sheet, addr))
+        try:
+            c.value = self.evaluate(c.formula, sheet)
+        finally:
+            self._busy.discard((sheet, addr))
+        return c.value
+
+    def _range_values(self, sheet: str, a: str, b: str) -> list:
+        c1, r1, c2, r2 = range_boundaries(f"{a.replace('$', '')}:{b.replace('$', '')}")
+        out = []
+        for r in range(r1, r2 + 1):
+            for col in range(c1, c2 + 1):
+                v = self.value(sheet, f"{get_column_letter(col)}{r}")
+                if isinstance(v, (int, float)):
+                    out.append(v)
+        return out
+
+    def evaluate(self, formula: str, sheet: str):
+        expr = formula.lstrip("=")
+
+        def rng(m: re.Match) -> str:
+            return repr(self._range_values(m.group("sheet") or sheet, m.group("a"), m.group("b")))
+
+        expr = RANGE.sub(rng, expr)
+
+        def ref(m: re.Match) -> str:
+            v = self.value(m.group("sheet") or sheet, f"{m.group('col')}{m.group('row')}")
+            return repr(v if isinstance(v, (int, float)) else 0)
+
+        expr = REF.sub(ref, expr)
+        expr = re.sub(r"\bSUM\(", "_sum(", expr, flags=re.I)
+        expr = re.sub(r"\bROUND\(", "round(", expr, flags=re.I)
+        try:
+            v = eval(expr, {"__builtins__": {}}, {"_sum": lambda *a: sum(sum(x) if isinstance(x, list) else x for x in a),
+                                                  "round": round})
+        except Exception:  # noqa: BLE001 - unsupported formula: leave unevaluated
+            return None
+        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+            return None
+        return round(v, 6) if isinstance(v, float) else v
+
+    # ------------------------------------------------------------------ overrides
+
+    def overrides(self) -> list[dict]:
+        """Typed numbers where neighbouring cells are formulas (row or column pattern)."""
+        found = []
+        for (sheet, addr), c in self.cells.items():
+            if c.formula is not None or not isinstance(c.raw, (int, float)) or isinstance(c.raw, bool):
+                continue
+            left = self.cells.get((sheet, f"{get_column_letter(c.col - 1)}{c.row}")) if c.col > 1 else None
+            right = self.cells.get((sheet, f"{get_column_letter(c.col + 1)}{c.row}"))
+            up = self.cells.get((sheet, f"{get_column_letter(c.col)}{c.row - 1}")) if c.row > 1 else None
+            down = self.cells.get((sheet, f"{get_column_letter(c.col)}{c.row + 1}"))
+            pattern = None
+            if left and left.formula and right and right.formula:
+                pattern = left
+            elif up and up.formula and down and down.formula:
+                pattern = None  # column sandwich: no safe formula to copy, but still suspicious
+                found.append(self._override(c, None, "Typed number between formula cells in the same column"))
+                continue
+            if pattern:
+                expected_f = Translator(pattern.formula, origin=pattern.address).translate_formula(addr)
+                expected = self.evaluate(expected_f, sheet)
+                found.append(self._override(c, expected_f, "Typed number in a row of formulas", expected))
+        return found
+
+    def _override(self, c: Cell, expected_formula: str | None, why: str, expected=None) -> dict:
+        return {"sheet": c.sheet, "cell": c.address, "typed_value": c.raw, "reason": why,
+                "expected_formula": expected_formula, "expected_value": expected}
+
+    def _header_row(self, sheet: str) -> dict[int, str]:
+        cache = self.__dict__.setdefault("_hdr", {})
+        if sheet not in cache:
+            rows: dict[int, dict[int, str]] = {}
+            for (sh, _), c in self.cells.items():
+                if sh == sheet and c.row <= 5 and isinstance(c.raw, str):
+                    rows.setdefault(c.row, {})[c.col] = c.raw
+            cache[sheet] = max(rows.values(), key=len) if rows else {}
+        return cache[sheet]
+
+    def label_for(self, sheet: str, addr: str) -> str:
+        """Row label (column A) and column header (row 4 or first text above) for a cell."""
+        c = self.cells.get((sheet, addr))
+        if not c:
+            return addr
+        row_label = self.cells.get((sheet, f"A{c.row}"))
+        col_header = None
+        for r in range(c.row - 1, max(0, c.row - 8), -1):  # look a few rows up for a text header
+            h = self.cells.get((sheet, f"{get_column_letter(c.col)}{r}"))
+            if h and isinstance(h.raw, str) and not h.formula:
+                col_header = h.raw
+                break
+        if col_header is None:
+            col_header = self._header_row(sheet).get(c.col)
+        return " / ".join(str(x) for x in [row_label.raw if row_label else None, col_header] if x)
+
+
+def column_index(col: str) -> int:
+    return column_index_from_string(col)

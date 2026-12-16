@@ -1,22 +1,49 @@
 export type Severity = "High" | "Medium" | "Low";
 
 export interface Evidence {
-  type: "sql" | "doc" | "meeting" | "compare" | "follow_up";
+  type: "sql" | "doc" | "search" | "cells" | "calc" | "meeting" | "compare" | "graph" | "follow_up" | "gap";
   note?: string;
+  // documents
+  file?: string;
+  path?: string;
+  page?: number;
+  section?: string;
+  bbox?: number[] | string;
+  quote?: string;
+  status?: string;
+  version?: number;
+  doc_date?: string;
+  access?: string;
+  // sql
   sql?: string;
   columns?: string[];
   rows?: (string | number | null)[][];
-  doc?: string;
-  page?: number;
-  quote?: string;
+  sources?: { file: string; path: string; table: string; access: string }[];
+  // cells
+  sheet?: string;
+  range?: string;
+  cells?: { address: string; value: string; num: number | null; formula: string | null; label: string }[];
+  // calc
+  name?: string;
+  formula?: string;
+  inputs?: Record<string, unknown>;
+  result?: number;
+  steps?: { label: string; value: number }[];
+  // meeting
   meeting_no?: number;
   meeting_title?: string;
   speaker?: string;
   date?: string;
+  // compare
   label?: string;
   claimed?: number;
   actual?: number;
+  unit?: string;
+  claimed_by?: string;
+  actual_from?: string;
   check_id?: string;
+  detail?: string;
+  query?: string;
 }
 
 export interface Finding {
@@ -26,16 +53,17 @@ export interface Finding {
   check_id: string;
   title: string;
   category: string;
-  kind: "risk" | "strength" | "observation";
+  kind: "risk" | "strength" | "observation" | "gap" | "restricted";
   severity: Severity;
   claim: string;
   so_what: string;
   metric: Record<string, unknown>;
   evidence: Evidence[];
   confidence: number;
-  status: "open" | "verified" | "dropped";
+  status: "open" | "verified" | "withheld";
   status_reason: string | null;
-  rework_count: number;
+  rework_count?: number;
+  access?: string;
 }
 
 export interface Debate {
@@ -49,11 +77,11 @@ export interface Debate {
   message: string;
   evidence: Evidence[];
   outcome: string;
-  created_at: string;
 }
 
 export interface WorkItem {
   item_id: string;
+  run_id: string;
   owner: string;
   title: string;
   check_id: string | null;
@@ -74,11 +102,12 @@ export interface TimelineEntry {
 }
 
 export interface Memo {
+  run_id: string;
   markdown: string;
   score: number;
   recommendation: string;
   breakdown: Record<string, number>;
-  questions: { question: string; finding_id: string | null; owner: string; severity: Severity }[];
+  questions: string[];
 }
 
 export interface Deal {
@@ -104,40 +133,131 @@ export interface Snapshot {
   debates: Debate[];
   timeline: TimelineEntry[];
   memo: Memo | null;
-  intake: AgentEvent | null;
+  triage: AgentEvent | null;
   events: AgentEvent[];
   active_run: string | null;
+  role: string;
 }
 
-export interface Citation {
-  type: "meeting" | "finding" | "doc";
-  meeting_no?: number;
-  meeting_title?: string;
-  speaker?: string;
-  quote?: string;
-  date?: string;
-  finding_id?: string;
-  title?: string;
-  severity?: Severity;
-  doc?: string;
-  page?: number;
+export interface Fact {
+  fact_id: string;
+  key: string;
+  label: string;
+  value: number;
+  unit: string;
+  kind: "claim" | "data";
+  asserted_by: string;
+  agent: string;
+  source: Evidence;
+}
+
+export interface Discrepancy {
+  disc_id: string;
+  key: string;
+  label: string;
+  fact_a: string | null;
+  fact_b: string | null;
+  value_a: number | null;
+  value_b: number | null;
+  unit: string;
+  delta: number | null;
+  severity: Severity;
+  summary: string;
+  status: string;
+  finding_id: string | null;
+  question_id: string | null;
+}
+
+export interface Question {
+  question_id: string;
+  question: string;
+  category: string;
+  priority: Severity;
+  owner: string;
+  source: string;
+  linked_id: string | null;
+  status: string;
+  answer: string | null;
+}
+
+export interface AuditEntry {
+  seq: number;
+  ts: string;
+  run_id: string;
+  agent: string;
+  action: string;
+  inputs: Record<string, any>;
+  outputs: Record<string, any>;
+  docs_read: { file: string; status?: string; version?: number }[];
+  prev_hash: string;
+  hash: string;
+}
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  name: string;
+  props: Record<string, any>;
+}
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: { source: string; target: string; rel: string }[];
+  backend: string;
+}
+
+export interface DocRow {
+  doc_id: string;
+  path: string;
+  file: string;
+  folder: string;
+  category: string;
+  kind: string;
+  family: string | null;
+  version: number | null;
+  status: string | null;
+  status_raw: string | null;
+  doc_date: string | null;
+  counterparty: string | null;
+  access: string;
+  pages: number | null;
+  duplicate_of: string | null;
+  superseded_by: string | null;
+  is_latest: boolean;
+  visible: boolean;
+}
+
+export interface Override {
+  file: string;
+  sheet: string;
+  cell: string;
+  typed_value: number;
+  expected_formula: string | null;
+  expected_value: number | null;
+  reason: string;
+}
+
+export interface Charts {
+  revenue: Record<string, string | number>[];
+  concentration: { rank: number; customer: string; arr_cr: number; cumulative_pct: number }[];
+  cohort: { customer: string; prior_cr: number; current_cr: number; yoy_change_pct: number }[];
+  renewals: { bucket: string; arr_cr: number; customers: number }[];
+  ebitda_bridge: {
+    steps: { label: string; value: number; kind: string; supported?: boolean; cell: string }[];
+    formula_total: number;
+    typed_summary: number;
+    diligence_adjustment: number;
+    diligence_total: number;
+  };
+  heatmap?: { categories: string[]; severities: Severity[]; cells: { category: string; severity: Severity; count: number; titles: string[] }[] };
+  claims_vs_reality?: { key: string; label: string; unit: string; claimed: number; actual: number; claimed_by: string; actual_from: string; severity: Severity }[];
 }
 
 export interface ChatTurn {
   id: string;
   question: string;
   answer?: string;
-  citations?: Citation[];
   route?: string;
-  owner?: string;
   pending: boolean;
   steps: string[];
-}
-
-export interface Charts {
-  revenue: Record<string, string | number>[];
-  concentration: { rank: number; customer: string; arr_cr: number; cumulative_pct: number }[];
-  audit: Record<string, string | number>[];
-  burnout: { engineer: string; avg_burnout: number; pages: number }[];
-  renewals: { bucket: string; arr_cr: number; customers: number }[];
+  runId?: string;
 }

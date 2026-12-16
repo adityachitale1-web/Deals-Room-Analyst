@@ -69,3 +69,19 @@ def ask_text(system: str, user: str) -> str | None:
     except Exception as e:  # noqa: BLE001
         log.warning("LLM call failed: %s", e)
         return None
+
+
+def embed(texts: list[str]) -> list[list[float]] | None:
+    """OpenAI embeddings, or None (offline / failure) so callers fall back to local vectors."""
+    client = _client()
+    if client is None:
+        return None
+    try:
+        out = []
+        for i in range(0, len(texts), 256):
+            resp = client.embeddings.create(model="text-embedding-3-small", input=[t[:8000] for t in texts[i:i + 256]])
+            out += [d.embedding for d in resp.data]
+        return out
+    except Exception as e:  # noqa: BLE001
+        log.warning("Embedding call failed, using local vectors: %s", e)
+        return None

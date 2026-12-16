@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, streamRun } from "./api";
+import { AgentFlow, type AgentState } from "./components/AgentFlow";
+import { ClaimsVsReality, CohortChange, Concentration, EbitdaBridge, Renewals, RevenueMix, RiskHeatmap } from "./components/Charts";
+import { FindingDrawer, FindingsBoard } from "./components/Findings";
+import { GraphView } from "./components/GraphView";
+import { AuditTrail, DataRoom, Issues, Markdown } from "./components/Panels";
+import { ScoreGauge } from "./components/ScoreGauge";
+import { TooltipProvider } from "./components/Tooltip";
+import { AGENTS, KIND_LABEL, ROLES } from "./meta";
+import type { AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
+
+const DEAL = "technova";
+const TABS = ["Overview", "Live team", "Findings", "Discrepancies & Q&A", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
+type Tab = (typeof TABS)[number];
+const SUGGEST = [
+  "What are the main EBITDA adjustments and change-of-control risks?",
+  "How exposed are we to the top 10 customers?",
+  "What did the CFO say about the security incident?",
+  "Is there a pension scheme deficit?",
+];
+
+function describe(e: AgentEvent): string | null {
+  switch (e.type) {
+    case "agent_status": return e.status === "done" ? `✓ ${e.detail}` : e.detail;
+    case "plan": return `Plan round ${e.round}: ${e.rationale}`;
+    case "finding_drafted": return `Drafted: ${e.finding.title}`;
+    case "discrepancy": return `Discrepancy logged: ${e.discrepancy.summary}`;
+    case "challenge": return `${KIND_LABEL[e.debate.kind] || e.debate.kind}: ${e.debate.message}`;
+    case "verdict": return `${e.action === "keep" ? "Passed" : "Withheld"}: ${e.finding.title}`;
+    case "permission_denied": return `🔒 Permission boundary: ${e.detail}`;
+    case "triage": return `Filed ${e.documents} documents; missing: ${(e.missing as string[]).join(", ") || "none"}`;
+    case "decision": return e.message;
+    case "run_failed": return `Run failed: ${e.error}`;
+    default: return null;
+  }
+}
+
+export default function App() {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [charts, setCharts] = useState<Charts | null>(null);
+  const [health, setHealth] = useState<Awaited<ReturnType<typeof api.health>> | null>(null);
+  const [role, setRole] = useState("clean_team");
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [agents, setAgents] = useState<Record<string, AgentState>>({});
+  const [feed, setFeed] = useState<AgentEvent[]>([]);
+  const [running, setRunning] = useState(false);
+  const [open, setOpen] = useState<Finding | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [version, setVersion] = useState(0);
+  const [chat, setChat] = useState<ChatTurn[]>([]);
+  const [q, setQ] = useState("");
+  const timer = useRef<number | null>(null);
+
+  const refresh = useCallback(() => {
+    api.snapshot(DEAL, role).then(setSnap).catch(() => {});
+    api.charts(DEAL).then(setCharts).catch(() => {});
+    setVersion((v) => v + 1);
+  }, [role]);
+  const soon = useCallback(() => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(refresh, 350);
+  }, [refresh]);
+
+  useEffect(() => { api.health().then(setHealth).catch(() => {}); }, []);
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const applyEvent = useCallback((e: AgentEvent) => {
+    if (e.type === "agent_status") setAgents((a) => ({ ...a, [e.agent]: { status: e.status, detail: e.detail } }));
+    if (e.type === "finding_drafted") setFresh((s) => new Set(s).add(e.finding.finding_id));
+    if (describe(e)) setFeed((f) => [e, ...f].slice(0, 200));
+    if (["finding_drafted", "verdict", "challenge", "memo", "discrepancy", "triage", "answer"].includes(e.type)) soon();
+  }, [soon]);
+
+  // Rebuild the flow diagram from a finished run's stored events.
+  useEffect(() => {
+    if (!snap || running || feed.length) return;
+    const st: Record<string, AgentState> = {};
+    for (const e of snap.events) if (e.type === "agent_status") st[e.agent] = { status: e.status, detail: e.detail };
+    setAgents(st);
+    setFeed(snap.events.filter((e) => describe(e)).reverse().slice(0, 200));
+  }, [snap, running, feed.length]);
+
+  const run = async () => {
+    setRunning(true); setAgents({}); setFeed([]); setFresh(new Set()); setTab("Live team");
+    const { run_id } = await api.run(DEAL, role);
+    streamRun(run_id, applyEvent, () => { setRunning(false); refresh(); });
+  };
+
+  const ask = async (question: string) => {
+    if (!question.trim()) return;
+    const id = String(Date.now());
+    setChat((c) => [...c, { id, question, pending: true, steps: [] }]);
+    setQ("");
+    const { run_id } = await api.ask(DEAL, question, role);
+    streamRun(run_id, (e) => {
+      applyEvent(e);
+      const step = e.type === "agent_status" && e.status === "done" ? `${AGENTS[e.agent]?.name}: ${e.detail}` : null;
+      setChat((c) => c.map((t) => t.id !== id ? t : {
+        ...t, steps: step ? [...t.steps, step] : t.steps,
+        ...(e.type === "answer" ? { answer: e.answer, route: e.route, pending: false } : {}),
+      }));
+    }, () => { setChat((c) => c.map((t) => (t.id === id ? { ...t, pending: false } : t))); refresh(); });
+  };
+
+  const findings = snap?.findings.filter((f) => f.run_id === snap.memo?.run_id || !snap.memo) || [];
+  const verified = findings.filter((f) => f.status === "verified");
+  const highs = verified.filter((f) => f.kind === "risk" && f.severity === "High").length;
+  const rounds = useMemo(() => {
+    const evs = snap?.events || [];
+    return { rework: evs.filter((e) => e.type === "finding_reworked").length ? 1 : 0, plan: Math.max(1, ...evs.filter((e) => e.type === "plan").map((e) => e.round || 1)) };
+  }, [snap]);
+  const openById = (id: string) => { const f = snap?.findings.find((x) => x.finding_id === id); if (f) setOpen(f); };
+
+  return (
+    <TooltipProvider>
+      <div className="app">
+        <header className="topbar">
+          <div className="brand"><div className="brand-mark">DR</div>Deal Room Analyst</div>
+          <div className="deal-pill"><b>{snap?.deal.name}</b> · {snap?.deal.target}</div>
+          <div className="spacer" />
+          <span className="mode" title={health?.graph.neo4j_error || ""}>Graph: {health?.graph.backend === "neo4j" ? "Neo4j" : "local"}</span>
+          <span className="mode">{health?.llm ? `LLM: ${health.model}` : "Offline mode (no LLM key)"}</span>
+          <label className="role">Viewing as
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              {ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+            </select>
+          </label>
+          <button className="btn primary" onClick={run} disabled={running}>{running ? "Team at work…" : snap?.memo ? "Re-run full review" : "Run full review"}</button>
+        </header>
+
+        <div className="container">
+          <div className="kpis">
+            <div className="kpi"><div className="v">{snap?.memo ? `${snap.memo.score}/100` : "–"}</div><div className="l">Deal score</div><div className="d">{snap?.memo?.recommendation || "Not run yet"}</div></div>
+            <div className="kpi"><div className="v">{verified.length}</div><div className="l">Findings past the guardrails</div><div className="d">{highs} high severity</div></div>
+            <div className="kpi"><div className="v">{charts?.claims_vs_reality?.length ?? 0}</div><div className="l">Seller claims contradicted</div><div className="d">numbers that do not match the data room</div></div>
+            <div className="kpi"><div className="v">{(snap?.triage?.missing as string[] | undefined)?.length ?? "–"}</div><div className="l">Request-list gaps</div><div className="d">not found in VDR</div></div>
+          </div>
+
+          <nav className="tabs">
+            {TABS.map((t) => <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{t}</button>)}
+          </nav>
+
+          {tab === "Overview" && (
+            <>
+              <div className="hero">
+                <ScoreGauge memo={snap?.memo ?? null} running={running} />
+                {charts?.claims_vs_reality && <ClaimsVsReality data={charts.claims_vs_reality} />}
+              </div>
+              {charts && (
+                <>
+                  <div className="grid-2">
+                    <EbitdaBridge b={charts.ebitda_bridge} />
+                    {charts.heatmap && <RiskHeatmap h={charts.heatmap} />}
+                  </div>
+                  <div className="grid-2">
+                    <Concentration data={charts.concentration} />
+                    <CohortChange data={charts.cohort} />
+                  </div>
+                  <div className="grid-2">
+                    <RevenueMix data={charts.revenue} />
+                    <Renewals data={charts.renewals} />
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {tab === "Live team" && (
+            <div className="grid-live">
+              <AgentFlow agents={agents} reworkRounds={rounds.rework} planRounds={rounds.plan} />
+              <div className="card feed">
+                <h3>What the team is doing</h3>
+                {feed.length === 0 && <div className="empty">Press “Run full review” or ask a question below.</div>}
+                {feed.map((e, i) => (
+                  <div key={i} className={`feed-item ${e.type}`}>
+                    <span className="who">{AGENTS[e.agent]?.short || "··"}</span>
+                    <span className="what">{describe(e)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "Findings" && snap && <FindingsBoard findings={findings} debates={snap.debates} fresh={fresh} onOpen={setOpen} />}
+          {tab === "Discrepancies & Q&A" && <Issues deal={DEAL} version={version} onOpenFinding={openById} />}
+          {tab === "Knowledge graph" && <GraphView deal={DEAL} version={version} />}
+          {tab === "Data room" && <DataRoom role={role} triage={snap?.triage ?? null} />}
+          {tab === "Memo" && (
+            <div className="card">
+              <div className="card-head"><h3>Investment committee memo</h3>{snap?.memo && <a className="btn" href={`/api/deals/${DEAL}/memo.md`} download>Download .md</a>}</div>
+              {snap?.memo ? <Markdown text={snap.memo.markdown} /> : <div className="empty">Run the full review to draft the memo.</div>}
+            </div>
+          )}
+          {tab === "Audit trail" && <AuditTrail deal={DEAL} version={version} />}
+        </div>
+
+        <div className="askbar">
+          {chat.length > 0 && (
+            <div className="chat">
+              {chat.slice(-3).map((t) => (
+                <div key={t.id} className="turn">
+                  <div className="q">{t.question}</div>
+                  {t.steps.length > 0 && <div className="steps">{t.steps.map((s, i) => <div key={i}>✓ {s}</div>)}</div>}
+                  {t.pending && !t.answer && <div className="muted">The Deal Lead is working on it…</div>}
+                  {t.answer && <div className="a"><Markdown text={t.answer} /></div>}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="askrow">
+            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask(q)}
+              placeholder="Ask the Deal Lead, e.g. “What are the main EBITDA adjustments and change-of-control risks?”" />
+            <button className="btn primary" onClick={() => ask(q)}>Ask</button>
+          </div>
+          <div className="suggest">{SUGGEST.map((s) => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>
+        </div>
+
+        {open && snap && <FindingDrawer f={open} debates={snap.debates} role={role} onClose={() => setOpen(null)} />}
+      </div>
+    </TooltipProvider>
+  );
+}

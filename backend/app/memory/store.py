@@ -11,6 +11,11 @@ something said in meeting 1. Tables:
   timeline     meetings, questions and answers, with date and speaker
   memo         the latest IC memo per deal
   events       the full event stream of each run (for replaying the UI)
+  facts        canonical facts (key, value, unit, period) with a source pointer
+  discrepancies  automatic conflicts between facts with the same key
+  questions    the Q&A tracker: follow-up questions for the seller
+  audit_log    append-only, hash-chained record of every agent action
+  graph_nodes / graph_edges   local copy of the knowledge and context graphs
 """
 from __future__ import annotations
 
@@ -46,11 +51,27 @@ CREATE TABLE IF NOT EXISTS timeline (
 CREATE TABLE IF NOT EXISTS memo (
   deal_id VARCHAR PRIMARY KEY, run_id VARCHAR, markdown VARCHAR, score INTEGER,
   recommendation VARCHAR, breakdown JSON, questions JSON, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS facts (
+  deal_id VARCHAR, fact_id VARCHAR, run_id VARCHAR, key VARCHAR, label VARCHAR, entity VARCHAR, period VARCHAR,
+  value DOUBLE, unit VARCHAR, kind VARCHAR, asserted_by VARCHAR, agent VARCHAR, source JSON, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS discrepancies (
+  deal_id VARCHAR, disc_id VARCHAR, run_id VARCHAR, key VARCHAR, label VARCHAR, fact_a VARCHAR, fact_b VARCHAR,
+  value_a DOUBLE, value_b DOUBLE, unit VARCHAR, delta DOUBLE, severity VARCHAR, summary VARCHAR, status VARCHAR,
+  finding_id VARCHAR, question_id VARCHAR, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS questions (
+  deal_id VARCHAR, question_id VARCHAR, run_id VARCHAR, question VARCHAR, category VARCHAR, priority VARCHAR,
+  owner VARCHAR, source VARCHAR, linked_id VARCHAR, status VARCHAR, answer VARCHAR, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS audit_log (
+  deal_id VARCHAR, seq BIGINT, ts TIMESTAMP, run_id VARCHAR, agent VARCHAR, action VARCHAR, inputs JSON,
+  outputs JSON, docs_read JSON, prev_hash VARCHAR, hash VARCHAR);
+CREATE TABLE IF NOT EXISTS graph_nodes (uid VARCHAR PRIMARY KEY, deal_id VARCHAR, label VARCHAR, graph VARCHAR, props JSON);
+CREATE TABLE IF NOT EXISTS graph_edges (src VARCHAR, rel VARCHAR, dst VARCHAR, deal_id VARCHAR, props JSON);
 CREATE TABLE IF NOT EXISTS events (
   deal_id VARCHAR, run_id VARCHAR, seq INTEGER, ts TIMESTAMP, type VARCHAR, agent VARCHAR, payload JSON);
 """
 
-_JSON_COLS = {"metric", "evidence", "meta", "breakdown", "questions", "payload"}
+_JSON_COLS = {"metric", "evidence", "meta", "breakdown", "questions", "payload", "source", "inputs", "outputs",
+              "docs_read", "props"}
 
 
 def _now() -> dt.datetime:
@@ -81,7 +102,7 @@ class DealMemory:
             for r in cur.fetchall():
                 d = dict(zip(cols, r))
                 for k, v in d.items():
-                    if k in _JSON_COLS and isinstance(v, str):
+                    if k in _JSON_COLS and isinstance(v, str) and (v[:1] in ("{", "[", '"') or v in ("null", "true", "false")):
                         d[k] = json.loads(v)
                     elif isinstance(v, (dt.datetime, dt.date)):
                         d[k] = v.isoformat()
@@ -114,7 +135,7 @@ class DealMemory:
 
     def reset_analysis(self, deal_id: str) -> None:
         """Clear the previous run's analysis but keep the deal timeline (meetings, Q&A)."""
-        for t in ("work_items", "findings", "debate", "memo", "events"):
+        for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions"):
             self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
 
     # ---------- plan ----------
@@ -219,6 +240,109 @@ class DealMemory:
 
     def events(self, deal_id: str) -> list[dict]:
         return [r["payload"] for r in self._rows("SELECT payload FROM events WHERE deal_id=? ORDER BY seq", [deal_id])]
+
+
+    # ---------- facts, discrepancies, Q&A tracker ----------
+    def add_fact(self, deal_id: str, run_id: str, f: dict) -> dict:
+        row = {"deal_id": deal_id, "fact_id": new_id("fact"), "run_id": run_id, "key": f["key"], "label": f.get("label", f["key"]),
+               "entity": f.get("entity", "TechNova"), "period": f.get("period"), "value": float(f["value"]),
+               "unit": f.get("unit", ""), "kind": f.get("kind", "data"), "asserted_by": f.get("asserted_by", "data room"),
+               "agent": f.get("agent"), "source": json.dumps(f.get("source", {})), "created_at": _now()}
+        self._exec("INSERT INTO facts VALUES (" + ",".join(["?"] * len(row)) + ")", list(row.values()))
+        return self._rows("SELECT * FROM facts WHERE fact_id=?", [row["fact_id"]])[0]
+
+    def facts(self, deal_id: str, key: str | None = None) -> list[dict]:
+        if key:
+            return self._rows("SELECT * FROM facts WHERE deal_id=? AND key=? ORDER BY created_at", [deal_id, key])
+        return self._rows("SELECT * FROM facts WHERE deal_id=? ORDER BY key, created_at", [deal_id])
+
+    def add_discrepancy(self, deal_id: str, run_id: str, d: dict) -> dict:
+        row = {"deal_id": deal_id, "disc_id": new_id("disc"), "run_id": run_id, **{k: d.get(k) for k in (
+            "key", "label", "fact_a", "fact_b", "value_a", "value_b", "unit", "delta", "severity", "summary")},
+               "status": "open", "finding_id": d.get("finding_id"), "question_id": None, "created_at": _now()}
+        self._exec("INSERT INTO discrepancies VALUES (" + ",".join(["?"] * len(row)) + ")", list(row.values()))
+        return self._rows("SELECT * FROM discrepancies WHERE disc_id=?", [row["disc_id"]])[0]
+
+    def update_discrepancy(self, disc_id: str, **fields) -> None:
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self._exec(f"UPDATE discrepancies SET {sets} WHERE disc_id=?", list(fields.values()) + [disc_id])
+
+    def discrepancies(self, deal_id: str) -> list[dict]:
+        return self._rows("SELECT * FROM discrepancies WHERE deal_id=? ORDER BY created_at", [deal_id])
+
+    def add_question(self, deal_id: str, run_id: str, q: dict) -> dict:
+        dup = self._rows("SELECT * FROM questions WHERE deal_id=? AND question=?", [deal_id, q["question"]])
+        if dup:
+            return dup[0]
+        row = {"deal_id": deal_id, "question_id": new_id("q"), "run_id": run_id, "question": q["question"],
+               "category": q.get("category", "General"), "priority": q.get("priority", "Medium"), "owner": q.get("owner"),
+               "source": q.get("source", "finding"), "linked_id": q.get("linked_id"), "status": "open", "answer": None,
+               "created_at": _now()}
+        self._exec("INSERT INTO questions VALUES (" + ",".join(["?"] * len(row)) + ")", list(row.values()))
+        return self._rows("SELECT * FROM questions WHERE question_id=?", [row["question_id"]])[0]
+
+    def questions(self, deal_id: str) -> list[dict]:
+        return self._rows("""SELECT * FROM questions WHERE deal_id=? ORDER BY
+            CASE priority WHEN 'High' THEN 0 WHEN 'Medium' THEN 1 ELSE 2 END, created_at""", [deal_id])
+
+    # ---------- audit trail (append-only, hash-chained) ----------
+    def append_audit(self, deal_id: str, run_id: str, agent: str, action: str, inputs: dict, outputs: dict,
+                     docs_read: list) -> dict:
+        import hashlib
+
+        with self._lock:
+            last = self._con.execute("SELECT seq, hash FROM audit_log WHERE deal_id=? ORDER BY seq DESC LIMIT 1",
+                                     [deal_id]).fetchone()
+            seq, prev = (last[0] + 1, last[1]) if last else (1, "genesis")
+            ts = _now()
+            body = json.dumps([deal_id, seq, ts.isoformat(), run_id, agent, action, inputs, outputs, docs_read, prev],
+                              sort_keys=True, default=str)
+            h = hashlib.sha256(body.encode()).hexdigest()
+            self._con.execute("INSERT INTO audit_log VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                              [deal_id, seq, ts, run_id, agent, action, json.dumps(inputs, default=str),
+                               json.dumps(outputs, default=str), json.dumps(docs_read, default=str), prev, h])
+        return {"seq": seq, "hash": h, "prev_hash": prev, "ts": ts.isoformat(), "agent": agent, "action": action}
+
+    def audit_log(self, deal_id: str, limit: int = 2000) -> list[dict]:
+        return self._rows("SELECT * FROM audit_log WHERE deal_id=? ORDER BY seq LIMIT ?", [deal_id, limit])
+
+    def verify_audit(self, deal_id: str) -> dict:
+        import hashlib
+
+        rows = self._rows("SELECT * FROM audit_log WHERE deal_id=? ORDER BY seq", [deal_id])
+        prev = "genesis"
+        for r in rows:
+            body = json.dumps([r["deal_id"], r["seq"], r["ts"], r["run_id"], r["agent"], r["action"], r["inputs"],
+                               r["outputs"], r["docs_read"], prev], sort_keys=True, default=str)
+            if r["prev_hash"] != prev or hashlib.sha256(body.encode()).hexdigest() != r["hash"]:
+                return {"intact": False, "broken_at": r["seq"], "entries": len(rows)}
+            prev = r["hash"]
+        return {"intact": True, "entries": len(rows), "head": prev}
+
+    # ---------- graph local copy ----------
+    def upsert_graph_node(self, uid: str, label: str, props: dict) -> None:
+        self._exec("INSERT OR REPLACE INTO graph_nodes VALUES (?,?,?,?,?)",
+                   [uid, props.get("deal_id"), label, props.get("graph"), json.dumps(props, default=str)])
+
+    def upsert_graph_edge(self, src: str, rel: str, dst: str, props: dict) -> None:
+        self._exec("DELETE FROM graph_edges WHERE src=? AND rel=? AND dst=?", [src, rel, dst])
+        deal = src.split(":")[1] if ":" in src else None
+        self._exec("INSERT INTO graph_edges VALUES (?,?,?,?,?)", [src, rel, dst, deal, json.dumps(props, default=str)])
+
+    def graph_nodes(self) -> list[dict]:
+        return self._rows("SELECT * FROM graph_nodes")
+
+    def graph_edges(self) -> list[dict]:
+        return self._rows("SELECT * FROM graph_edges")
+
+    def delete_graph(self, deal_id: str, graph: str | None = None) -> None:
+        if graph:
+            uids = [r["uid"] for r in self._rows("SELECT uid FROM graph_nodes WHERE deal_id=? AND graph=?", [deal_id, graph])]
+        else:
+            uids = [r["uid"] for r in self._rows("SELECT uid FROM graph_nodes WHERE deal_id=?", [deal_id])]
+        for u in uids:
+            self._exec("DELETE FROM graph_edges WHERE src=? OR dst=?", [u, u])
+            self._exec("DELETE FROM graph_nodes WHERE uid=?", [u])
 
 
 _memory: DealMemory | None = None

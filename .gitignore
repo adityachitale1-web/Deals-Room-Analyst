@@ -9,3 +9,4 @@ node_modules/
 frontend/dist/
 .venv/
 .claude/settings.local.json
+*.tsbuildinfo
