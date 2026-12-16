@@ -241,14 +241,15 @@ export interface Override {
 
 export interface Charts {
   currency: string;
-  revenue: Record<string, string | number>[];
+  years: { prior: number | null; current: number | null };
+  revenue: { series: { key: string; highlight: boolean }[]; rows: Record<string, string | number>[] } | null;
   concentration: { rank: number; customer: string; revenue: number; cumulative_pct: number }[];
   cohort: { customer: string; prior: number; current: number; yoy_change_pct: number }[];
   renewals: { bucket: string; revenue: number; customers: number }[];
-  ebitda_bridge: {
+  ebitda_bridge: null | {
     steps: { label: string; value: number; kind: string; supported?: boolean; cell: string }[];
     formula_total: number;
-    typed_summary: number;
+    typed_summary: number | null;
     diligence: { label: string; value: number }[];
     diligence_total: number | null;
   };
@@ -256,8 +257,31 @@ export interface Charts {
   claims_vs_reality?: { key: string; label: string; unit: string; claimed: number; actual: number; claimed_by: string; actual_from: string; severity: Severity }[];
   price_bridge?: {
     price: number; mgmt_ebitda: number; diligence_ebitda: number; implied_multiple: number; value_on_diligence_ebitda: number; gap: number;
-    debt_like: { label: string; value: number; covered: string; check_id: string }[]; debt_like_total: number;
+    debt_like: { label: string; value: number; covered: string; check_id: string }[]; debt_like_total: number; basis?: string;
   } | null;
+}
+
+export interface ActiveDeal {
+  deal_id: string; name: string; deal_type: string; jurisdiction: string; sector: string | null; currency: string; as_of: string;
+  buyer: { name: string } | string; target: { name: string }; pack_names: { deal_type: string; jurisdiction: string; sector: string | null };
+}
+
+export interface DealSummary {
+  deal_id: string; name: string; target: string; deal_type: string; jurisdiction: string; sector: string | null; currency: string;
+  documents: number; sample: boolean; active: boolean; analysed: boolean;
+}
+
+export interface Pack { id: string; name: string; summary: string }
+
+export interface DealMap {
+  documents: Record<string, string | null>;
+  type_labels: Record<string, string>;
+  type_categories: Record<string, string>;
+  dataset_labels: Record<string, string>;
+  by_type: Record<string, string[]>;
+  datasets: Record<string, { table: string; file?: string; columns: Record<string, { column: string; year?: number; scale?: number }>; unmapped_fields?: string[] }>;
+  missing_datasets: string[];
+  unclassified: string[];
 }
 
 export interface RulePack {

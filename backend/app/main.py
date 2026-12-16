@@ -5,7 +5,7 @@ import io
 import json
 import logging
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,11 +17,12 @@ from app.agents.playbook import CHECKS, OWNERS
 from app.agents.trace import AGENT_NAMES
 from app.charts import chart_data
 from app.config import REPO_ROOT, get_settings
-from app.data.meetings import ingest_meeting_text, ingest_sample_meetings
+from app.data.meetings import ingest_meeting_text
 from app.graphdb.store import get_graph
 from app.llm import llm_available
 from app.memory.store import get_memory
-from app.rules import deal, rules
+from app.rules import available_packs, deal, rules
+from app import workspace
 from app.orchestration.runner import RUNS, active_run, start_ask, start_run, start_seller_review
 from app.tools.cells import read_cells
 from app.vdr.acl import DEFAULT_ROLE, ROLE_LABELS, ROLES, _access_by_file, finding_access, visible
@@ -29,31 +30,16 @@ from app.vdr.ingest import build_vdr, connect
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-DEFAULT_DEAL = {"deal_id": deal()["deal_id"], "name": deal()["name"], "target": deal()["target"]["name"],
-                "mandate": " ".join(deal()["mandate"].split())}
-
 app = FastAPI(title="Deal Room Analyst", version="4.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.on_event("startup")
 def _startup() -> None:
-    build_vdr()
     from app.agents.seller_qa import reset_uploads
 
+    workspace.activate(deal()["deal_id"])
     reset_uploads()  # each server start begins from the seller's original data room
-    mem = get_memory()
-    if not mem.get_deal(DEFAULT_DEAL["deal_id"]):
-        mem.upsert_deal(**DEFAULT_DEAL)
-    ingest_sample_meetings(DEFAULT_DEAL["deal_id"])
-
-
-class DealIn(BaseModel):
-    deal_id: str
-    name: str
-    target: str
-    mandate: str
-    load_sample_meetings: bool = False
 
 
 class RunIn(BaseModel):
@@ -75,6 +61,8 @@ def _deal_or_404(deal_id: str) -> dict:
     d = get_memory().get_deal(deal_id)
     if not d:
         raise HTTPException(404, f"Unknown deal {deal_id}")
+    if deal_id != deal()["deal_id"]:
+        raise HTTPException(409, f"{deal_id} is not the open deal. Open it first.")
     return d
 
 
@@ -111,15 +99,18 @@ def team() -> dict:
     roles = {
         "deal_lead": "Breaks a question into sub-tasks, routes them, runs the gap loop, merges the memo",
         "librarian": "Files uploads, checks the request list, finds duplicates and superseded drafts, builds the knowledge graph",
-        "financial": "Statements, QoE add-backs, working capital, net debt, gratuity, UAE corporate tax, related parties; all maths in deterministic tools",
-        "legal": "Change of control, uncapped indemnities, exclusivity, MFN, auto-renewals, trade licences, Emiratisation",
+        "financial": "Statements, QoE add-backs, working capital, net debt and debt-like items, tax, related parties; all maths in deterministic tools",
+        "legal": "Change of control, uncapped indemnities, exclusivity, MFN, auto-renewals, and local licences and regulation from the rule pack",
         "commercial": "Tests the deck's growth story against concentration, cohorts, pipeline and market benchmarks",
         "red_team": "Tests the seller's claims (CIM, accounts, meeting transcripts) against the data, and reviews the seller's answers",
         "guardrails": "Checks every citation and re-runs every query and calculation before anything is shown",
     }
+    from app.agents.playbook import active_checks
+
+    active = {c.id for c in active_checks()}
     return {"agents": [{"id": k, "name": AGENT_NAMES[k], "role": v} for k, v in roles.items()],
             "playbook": [{"id": c.id, "owner": c.owner, "agent": OWNERS[c.owner], "title": c.title, "follow_up": c.follow_up}
-                         for c in CHECKS],
+                         for c in CHECKS if c.id in active],
             "roles": [{"id": k, "label": v} for k, v in ROLE_LABELS.items()]}
 
 
@@ -165,15 +156,73 @@ def blocks(file: str, page: int | None = None, role: str | None = None) -> dict:
 
 @app.get("/api/deals")
 def list_deals() -> list[dict]:
-    return get_memory().list_deals()
+    """Every deal the analyst can open: bundled samples and deals created from uploads."""
+    mem = {d["deal_id"]: d for d in get_memory().list_deals()}
+    return [d | {"analysed": bool(get_memory().memo(d["deal_id"]))} | {"mandate": (mem.get(d["deal_id"]) or {}).get("mandate")}
+            for d in workspace.list_deals()]
+
+
+@app.get("/api/packs")
+def packs() -> dict:
+    """Deal types, jurisdictions and sectors the agents have rule packs for."""
+    return available_packs()
+
+
+@app.get("/api/deal")
+def active_deal() -> dict:
+    d = deal()
+    return {k: d.get(k) for k in ("deal_id", "name", "deal_type", "jurisdiction", "sector", "currency", "as_of", "buyer",
+                                  "target", "pack_names")}
 
 
 @app.post("/api/deals")
-def create_deal(body: DealIn) -> dict:
-    d = get_memory().upsert_deal(body.deal_id, body.name, body.target, body.mandate)
-    if body.load_sample_meetings:
-        ingest_sample_meetings(body.deal_id)
-    return d
+async def create_deal(name: str = Form(...), target: str = Form(""), buyer: str = Form(""),
+                      deal_type: str = Form("buyout"), jurisdiction: str = Form("generic"), sector: str = Form(""),
+                      currency: str = Form("USD"), as_of: str = Form(""), fiscal_year_end: str = Form(""),
+                      mandate: str = Form(""), files: list[UploadFile] = File(default=[]),
+                      meetings: list[UploadFile] = File(default=[])) -> dict:
+    """The upload section: a deal profile plus any documents, spreadsheets or zip archives."""
+    if active_run_any():
+        raise HTTPException(409, "An analysis is running. Wait for it to finish.")
+    if not files:
+        raise HTTPException(400, "Upload at least one document or a zip of the data room")
+    prof = {"name": name, "target": target or name, "buyer": buyer, "deal_type": deal_type, "jurisdiction": jurisdiction,
+            "sector": sector, "currency": currency.upper(), "as_of": as_of, "fiscal_year_end": fiscal_year_end,
+            "mandate": mandate}
+    up = [(f.filename or "file", await f.read()) for f in files]
+    mt = [(f.filename or "meeting.md", await f.read()) for f in meetings]
+    out = workspace.create_deal(prof, up, mt)
+    return out | {"map": workspace.deal_map()}
+
+
+@app.post("/api/deals/{deal_id}/activate")
+def activate_deal(deal_id: str) -> dict:
+    if active_run_any():
+        raise HTTPException(409, "An analysis is running. Wait for it to finish.")
+    try:
+        return workspace.activate(deal_id)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@app.get("/api/deal-map")
+def deal_map() -> dict:
+    """How the Data Room Mapper read the active deal: document types and column mappings."""
+    return workspace.deal_map()
+
+
+class MapOverrideIn(BaseModel):
+    documents: dict[str, str] = {}
+    datasets: dict[str, dict] = {}
+
+
+@app.post("/api/deal-map")
+def fix_deal_map(body: MapOverrideIn) -> dict:
+    return workspace.save_overrides(body.model_dump())
+
+
+def active_run_any() -> bool:
+    return any(not r.done.is_set() for r in RUNS.values())
 
 
 @app.get("/api/deals/{deal_id}")
@@ -236,11 +285,14 @@ def seller_answers(deal_id: str, body: SellerRoundIn) -> dict:
 
 @app.post("/api/deals/{deal_id}/seller-answers/sample")
 def seller_answers_sample(deal_id: str, body: RunIn | None = None) -> dict:
-    """Feed in the seller's first round of answers (data/seller_responses/round_1.yaml), with its documents."""
+    """Feed in the seller's first round of answers (seller_responses/round_1.yaml), with its documents."""
     from app.agents.seller_qa import load_round
 
     _deal_or_404(deal_id)
-    r = load_round()
+    try:
+        r = load_round()
+    except FileNotFoundError as e:
+        raise HTTPException(404, "This deal has no sample seller answers. Type answers in the Q&A tracker instead.") from e
     return {"run_id": start_seller_review(deal_id, r["answers"], sender=r.get("from", "Seller"), date=r.get("date"),
                                           role=_role(body.role if body else None)).run_id}
 
@@ -248,7 +300,8 @@ def seller_answers_sample(deal_id: str, body: RunIn | None = None) -> dict:
 @app.get("/api/rules")
 def rule_pack() -> dict:
     """The jurisdiction rule pack the agents apply, with its public sources."""
-    return {"deal": {k: deal()[k] for k in ("deal_id", "name", "jurisdiction", "currency", "as_of", "buyer", "target")},
+    return {"deal": {k: deal().get(k) for k in ("deal_id", "name", "jurisdiction", "currency", "as_of", "buyer", "target",
+                                                "pack_names")},
             "rules": rules()}
 
 

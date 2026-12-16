@@ -147,7 +147,7 @@ export function RulesPanel({ findings, onOpen }: { findings: Finding[]; onOpen: 
   const r = pack.rules;
   const sections = Object.entries(r).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v) && (v as any).id);
   const citing = (id: string) => findings.filter((f) => f.evidence.some((e: any) => e.type === "rule" && e.rule_id === id));
-  const label = (k: string) => { const t = k.replace(/_pct$/, " (%)").replace(/_aed$/, " (AED)").replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
+  const label = (k: string) => { const t = k.replace(/_pct$/, " (%)").replace(/_(aed|gbp|usd|eur)$/, (_m, c) => ` (${c.toUpperCase()})`).replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
   const show = (v: any): string => Array.isArray(v) ? v.map(show).join(", ") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}: ${show(x)}`).join("; ") : String(v);
   return (
     <>

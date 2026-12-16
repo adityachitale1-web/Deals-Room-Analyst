@@ -37,17 +37,12 @@ CATEGORY = {"01_Financials": "Financials", "02_Legal": "Legal", "03_Commercial":
 # Access tags are enforced at retrieval time (see app/vdr/acl.py). A document declares its own tag in its
 # header line ("Access: Clean team" / "Access: HR restricted"); executive contracts are always HR restricted.
 
-TABLE_OVERRIDES = {
-    "General_Ledger_FY2025.xlsx": "general_ledger", "Cohort_Revenue_FY2024-FY2025.xlsx": "cohort_revenue",
-    "HR_Headcount_Summary.xlsx": "hr_headcount", "Trade_Licences_Register.xlsx": "trade_licences",
-    "Customer_Contracts_Register.xlsx": "customer_contracts",
-}
 
 SCHEMA = """
 CREATE OR REPLACE TABLE documents (doc_id VARCHAR, path VARCHAR, file VARCHAR, folder VARCHAR, category VARCHAR,
   kind VARCHAR, family VARCHAR, version INTEGER, status VARCHAR, status_raw VARCHAR, doc_date DATE,
   counterparty VARCHAR, title VARCHAR, access VARCHAR, sha256 VARCHAR, pages INTEGER, supersedes VARCHAR,
-  duplicate_of VARCHAR, superseded_by VARCHAR, is_latest BOOLEAN, origin VARCHAR);
+  duplicate_of VARCHAR, superseded_by VARCHAR, is_latest BOOLEAN, origin VARCHAR, doc_type VARCHAR);
 CREATE OR REPLACE TABLE blocks (block_id VARCHAR, doc_id VARCHAR, seq INTEGER, kind VARCHAR, page INTEGER,
   bbox JSON, section VARCHAR, text VARCHAR, table_rows JSON);
 CREATE OR REPLACE TABLE cells (doc_id VARCHAR, sheet VARCHAR, address VARCHAR, row INTEGER, col INTEGER,
@@ -175,7 +170,8 @@ def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -
     # The header is the first row whose cells are all non-empty strings.
     hdr_row = next(i for i in range(min(5, len(raw))) if raw.iloc[i].notna().all() and all(isinstance(v, str) for v in raw.iloc[i]))
     df = raw.iloc[hdr_row + 1:].reset_index(drop=True)
-    df.columns = [re.sub(r"[\s\-]+", "_", str(c).strip().lower()) for c in raw.iloc[hdr_row]]
+    df.columns = [re.sub(r"[^a-z0-9%]+", "_", str(c).strip().lower().replace("£", "gbp ").replace("$", "usd ").replace("€", "eur ")).strip("_")
+                  for c in raw.iloc[hdr_row]]
     df = df.infer_objects()
     for c in df.columns:
         if c.endswith("_date"):
@@ -184,7 +180,9 @@ def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -
             num = pd.to_numeric(df[c], errors="coerce")
             if num.notna().sum() == df[c].notna().sum() and df[c].notna().any():
                 df[c] = num
-    name = TABLE_OVERRIDES.get(path.name) or re.sub(r"^\d+_", "", path.stem).lower()
+    name = re.sub(r"[^a-z0-9]+", "_", re.sub(r"^\d+_", "", path.stem).lower()).strip("_")
+    if name[:1].isdigit():
+        name = "t_" + name
     con.register("staging", df)
     con.execute(f'CREATE OR REPLACE TABLE "{name}" AS SELECT * FROM staging')
     con.unregister("staging")
@@ -219,19 +217,22 @@ def _needs_rebuild(db: Path, files: list[Path]) -> bool:
     return any(p.stat().st_mtime > m for p in files) or Path(__file__).stat().st_mtime > m
 
 
+HR_PATH = re.compile(r"employment[_ ]agreement|service[_ ]agreement|payroll|compensation|salar", re.I)
+
+
 def build_vdr(force: bool = False) -> Path:
     s = get_settings()
     # The seller's data room, plus documents the seller sent later in answer to the Q&A tracker
     # (filed by the Librarian into the same folder structure under the uploads directory).
     roots = [(s.dataroom_dir, "data room"), (s.uploads_dir, "seller response")]
     found = [(p, root, origin) for root, origin in roots if root.exists()
-             for p in sorted(root.rglob("*")) if p.is_file() and not p.name.startswith(".")]
+             for p in sorted(root.rglob("*")) if p.is_file() and not p.name.startswith((".", "_deal_map", "~$"))]
     files = [p for p, _, _ in found]
     db = s.vdr_db
     with _lock:
         if not force and not _needs_rebuild(db, files):
             return db
-        s.work_dir.mkdir(parents=True, exist_ok=True)
+        db.parent.mkdir(parents=True, exist_ok=True)
         tmp = db.with_suffix(".tmp")
         tmp.unlink(missing_ok=True)
         con = duckdb.connect(str(tmp))
@@ -241,7 +242,7 @@ def build_vdr(force: bool = False) -> Path:
                 rel = str(p.relative_to(root))
                 top = rel.split("/")[0]
                 doc_id = _doc_id(rel)
-                access = "hr_restricted" if "Employment_Agreements" in rel else "standard"
+                access = "hr_restricted" if HR_PATH.search(rel) else "standard"
                 blocks, pages, kind = [], None, p.suffix.lower().lstrip(".")
                 if kind == "pdf":
                     blocks, pages = _parse_pdf(p, doc_id)
@@ -269,18 +270,21 @@ def build_vdr(force: bool = False) -> Path:
                     access = "hr_restricted"
                 elif "access: clean team" in head.lower():
                     access = "clean_team"
-                con.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+                con.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
                     doc_id, rel, p.name, top, CATEGORY.get(top, "Other"), kind, fam,
                     int(vm.group(1)) if vm else ver, _norm_status(m.group("status") if m else None, p.name),
                     (m.group("status") or "").strip() if m else None, m.group("date") if m else None,
                     _short_party(cp.group(1)) if cp else None, title[:200], access,
                     hashlib.sha256(p.read_bytes()).hexdigest(), pages, sup.group(1).strip() if sup else None,
-                    None, None, True, origin])
+                    None, None, True, origin, None])
                 for i, b in enumerate(blocks):
                     con.execute("INSERT INTO blocks VALUES (?,?,?,?,?,?,?,?,?)", [
                         f"{doc_id}:{i}", doc_id, i, b["kind"], b.get("page"), json.dumps(b.get("bbox")),
                         b.get("section"), b["text"], json.dumps(b.get("table_rows"))])
             _link_versions(con)
+            from app.llm import llm_available
+            from app.vdr.mapper import build_map
+            build_map(con, s.dataroom_dir, s.deal_work_dir, use_llm=llm_available())
         finally:
             con.close()
         tmp.replace(db)

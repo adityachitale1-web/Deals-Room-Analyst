@@ -4,15 +4,15 @@
 date: "2026-03-02"
 from: "Priya Menon, CFO, for the seller"
 answers:
-  - about: eosb_liability_aed_m
+  - about: eosb_liability_m
     answer: "The provision of AED 10.9m was prepared by our finance team and is adequate. No further provision is needed."
   - about: "Signed contracts for the top 10 customers"
     answer: "Please find attached the signed agreement with Gulf Fresh Retail. The Desert Rose Hotels agreement is being located."
     attachments: [docs/MSA_Gulf_Fresh_Retail_2022.pdf]
-  - about: fze_non_qualifying_pct
+  - about: free_zone_non_qualifying_pct
     answer: "Agreed. Mainland retail chains billed by the FZE came to AED 41.0m in FY2025, about 18.6% of FZE revenue. We moved that billing to Najm Distribution LLC from January 2026."
   - about: max_top20_contraction_pct
     answer: "The SkyServe dip was temporary. They renewed in February for three years at AED 14.5m a year, back to FY2024 levels."
     attachments: [docs/SkyServe_Renewal_Letter_2026.pdf]
-  - about: "qualitative:cim-emiratisation"
+  - about: "qualitative:emiratisation-compliant"
     answer: "We hired 4 UAE nationals into skilled roles in January 2026 and are now compliant."

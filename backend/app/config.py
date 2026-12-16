@@ -40,26 +40,50 @@ class Settings(BaseSettings):
     # Small pause between agent steps so the live UI is watchable. 0 in tests.
     step_delay_s: float = 0.35
 
+    # ---- the active deal: a folder with deal.yaml, dataroom/, and optionally meetings/ and seller_responses/.
+    # The bundled sample is data/; deals created in the app live under work_dir/deals/<id>/input/.
+    deal_dir_override: str = ""  # env DEAL_DIR_OVERRIDE pins one deal (tests, scripts)
+
+    @property
+    def deal_dir(self) -> Path:
+        if self.deal_dir_override:
+            return Path(self.deal_dir_override)
+        pointer = self.work_dir / "active_deal.txt"
+        if pointer.exists():
+            p = Path(pointer.read_text().strip())
+            if (p / "deal.yaml").exists():
+                return p
+        return self.data_dir
+
+    @property
+    def deal_id(self) -> str:
+        return _deal_id(str(self.deal_dir / "deal.yaml"))
+
+    @property
+    def deal_work_dir(self) -> Path:
+        """Generated files for the active deal (index, deal map, seller uploads)."""
+        return self.work_dir / "deals" / self.deal_id
+
     @property
     def dataroom_dir(self) -> Path:
-        return self.data_dir / "dataroom"
+        return self.deal_dir / "dataroom"
 
     @property
     def uploads_dir(self) -> Path:
         """Documents the seller sends in answer to the Q&A tracker, filed by the Librarian."""
-        return self.work_dir / "uploads"
+        return self.deal_work_dir / "uploads"
 
     @property
     def seller_responses_dir(self) -> Path:
-        return self.data_dir / "seller_responses"
+        return self.deal_dir / "seller_responses"
 
     @property
     def meetings_dir(self) -> Path:
-        return self.data_dir / "meetings"
+        return self.deal_dir / "meetings"
 
     @property
     def vdr_db(self) -> Path:
-        return self.work_dir / "vdr.duckdb"
+        return self.deal_work_dir / "vdr.duckdb"
 
     @property
     def memory_db(self) -> Path:
@@ -73,3 +97,11 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+@lru_cache(maxsize=32)
+def _deal_id(path: str) -> str:
+    import yaml
+
+    p = Path(path)
+    return str((yaml.safe_load(p.read_text()) or {}).get("deal_id") or p.parent.name) if p.exists() else "default"

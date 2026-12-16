@@ -1,10 +1,10 @@
-# Demo script: Project Najm (about 5 minutes)
+# Demo script (about 6 minutes): Project Najm, then any deal
 
 The story: a Gulf PE fund is about to pay AED 655m for a Dubai cold-chain business. The seller's numbers look
-clean. In five minutes the analyst team shows the deal is worth about AED 116m less, plus debt-like items, and
+clean. In five minutes the analyst team shows the deal is worth about AED 89m less, plus debt-like items, and
 proves it line by line.
 
-Before you start: run the backend and open the UI (see the README). Leave "Viewing as" on **Clean team**.
+Before you start: run the backend and open the UI, or the Streamlit app (see the README). Leave "Viewing as" on **Clean team**.
 Restart the backend between rehearsals so the seller's documents are taken back out of the data room.
 
 ## 1. The deal and the claim (30 s)
@@ -26,12 +26,12 @@ Press **Run full review**. The **Live team** tab shows the six agents working:
 
 ## 3. Overview: claims vs reality (60 s)
 
-- **Deal score 34/100, "Do not proceed at the current price"; value gap AED 116m.**
+- **Deal score 35/100, "Do not proceed at the current price"; value gap AED 89m.**
 - *Seller's claims vs the data room*: hollow dot is what they said, filled dot is what the data says. EBITDA 88 vs
   70.5, top-10 share 46% vs 59.5%, gratuity 10.9 vs 18.12, Emiratis in skilled jobs 12 vs 5.
 - *EBITDA bridge*: the summary tab types 88 over formulas that give 85.76; orange add-backs are unsupported or
   recur (the Emiratisation fines are not a one-off); the related-party rent repriced to market.
-- *Price implications*: same 7.64x multiple on diligence EBITDA gives about AED 539m; below it, the debt-like items
+- *Price implications*: same 7.64x multiple on diligence EBITDA gives about AED 566m; below it, the debt-like items
   (gratuity shortfall, unprovided corporate tax, the Chairman's loan, 2026 Emiratisation contributions), red where
   SPA v3 does not cover them.
 - *Monthly revenue by channel*: the orange slice is mainland revenue billed by the free zone company.
@@ -40,7 +40,7 @@ Press **Run full review**. The **Live team** tab shows the six agents working:
 
 **Findings** tab, open *"Free zone 0% tax is lost"*. Show the evidence: the ledger SQL, the tax paper quote with the
 page highlighted, the `de_minimis` and `corporate_tax` calculations with visible formulas, and the **UAE-QFZP rule
-card** with its sources. Then the **UAE rules** tab: every rule the agents used, its parameters and sources, and
+card** with its sources. Then the **United Arab Emirates rules** tab: every rule the agents used, its parameters and sources, and
 the findings that cite it. "No tax rate lives in a prompt."
 
 ## 5. The seller answers back (75 s)
@@ -65,7 +65,19 @@ then *"Is there a pension scheme deficit?"*: **Not found in VDR**, with the fold
 Switch "Viewing as" to **Deal team** and open the CEO change-of-control finding: withheld by the clean-team
 boundary.
 
-## 7. Close (20 s)
+## 7. Any deal (60 s)
+
+**Deals & upload** tab. Open **Project Ledger**: a UK software company raising a growth round, in pounds, with
+different folders, file names and spreadsheet headers. The "How the Librarian read the room" panel shows each file's
+type and how "Client", "CSM" and "ARR 31-Dec-2025 (£000)" were mapped. Press **Run full review**: same agents, but
+the growth-equity, UK and SaaS packs switch on runway, net revenue retention, the UK tax rate and R&D credits. The
+team finds the runway is 11 months, not "over 30"; retention is 99%, not 118%; most of EBITDA is an R&D tax credit
+under HMRC enquiry; and the forecast is taxed at 19% instead of 25%.
+
+Then show the upload form: name, deal type, country, sector, currency, and a zip or loose files. "Folder and file
+names don't matter, and a check whose data is missing says Not found in VDR and becomes a seller question."
+
+## 8. Close (20 s)
 
 **Memo** tab: the IC memo (price implications, red flags, UAE exposure, where the seller's story differs, the
 seller Q&A outcomes, questions for round 2), every line cited. **Audit trail**: hash-chained, intact.

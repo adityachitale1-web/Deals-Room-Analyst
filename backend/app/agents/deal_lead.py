@@ -15,7 +15,7 @@ import json
 import re
 
 from app.agents.context import emit, pace
-from app.agents.playbook import BY_ID, CHECKS, OWNERS, opening_plan
+from app.agents.playbook import BY_ID, OWNERS, active_checks, opening_plan
 from app.agents.specialists import FOCUS, owner_for
 from app.agents.trace import run_node, task_node
 from app.graphdb.store import get_graph
@@ -40,7 +40,7 @@ TOPICS: list[tuple[str, list[str]]] = [
     (r"related.party|family|chairman|shareholder loan|landlord|rent", ["F-RELATED-PARTY", "F-DEBT"]),
     (r"uae|regulat|local rules|compliance", ["F-CT", "F-GRATUITY", "L-EMIRATISATION", "L-LICENCE"]),
     (r"concentrat|top (10|ten)|largest customers?|key customers", ["C-CONC", "C-TOP-RENEW"]),
-    (r"churn|retention|cohort|contract(ed|ion)|skyserve|shr[iu]nk", ["C-COHORT", "C-TOP-RENEW"]),
+    (r"churn|retention|cohort|contract(ed|ion)|shr[iu]nk|\bnrr\b|\barr\b", ["C-NRR", "C-COHORT", "C-TOP-RENEW"]),
     (r"growth|plan|forecast|market|benchmark|cagr", ["C-GROWTH", "F-REV-TREND", "F-QOE-OVERRIDE"]),
     (r"valuation|multiple|price|worth", ["C-VALUATION", "L-SPA"]),
     (r"revenue|sales", ["F-REV-TREND", "C-CONC"]),
@@ -69,7 +69,7 @@ def decompose(question: str) -> dict:
             "You are the Deal Lead of a private equity due-diligence team. Break the user's question into sub-tasks. Pick "
             "every relevant check id from the playbook, and add at most 2 ad-hoc tasks only for parts no check covers, "
             "each owned by one specialist: " + json.dumps(FOCUS),
-            json.dumps({"question": question, "playbook": {c.id: c.title for c in CHECKS}})
+            json.dumps({"question": question, "playbook": {c.id: c.title for c in active_checks()}})
             + '\nReturn {"rationale": "...", "check_ids": [...], "adhoc": [{"owner": "financial|legal|commercial", "task": "..."}]}')
         if out:
             ids = [i for i in out.get("check_ids", []) if i in BY_ID]
@@ -78,8 +78,10 @@ def decompose(question: str) -> dict:
                      for a in out.get("adhoc", [])[:2] if a.get("task")]
             rationale = out.get("rationale") or rationale
     # Follow-up checks depend on another check's output; if both are planned, let the gap loop add the follow-up.
-    from app.agents.red_team import MISSED_ANGLES
-    picked = [i for i in picked if not any(follow == i and trig in picked for trig, follow, _ in MISSED_ANGLES)]
+    from app.agents.red_team import missed_angles
+    picked = [i for i in picked if not any(follow == i and trig in picked for trig, follow, _ in missed_angles())]
+    on = {c.id for c in active_checks()}
+    picked = [i for i in picked if i in on]
     if not picked and not adhoc:
         adhoc = [{"owner": owner_for(question), "task": question}]
     return {"check_ids": picked[:10], "adhoc": adhoc, "rationale": rationale}
@@ -97,8 +99,13 @@ def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str 
             w = mem.add_work_item(deal_id, run_id, c.owner, c.title, c.id, "plan", 1)
             task_node(deal_id, w)
             assignments[c.owner].append(w["item_id"])
-        rationale = ("Standard buy-side playbook: test earnings quality, contract risk and the commercial story in "
-                     "parallel, then challenge every number against what management has claimed.")
+        from app.rules import deal
+        d = deal()
+        rationale = (f"{d['pack_names']['deal_type']} playbook ({len(opening_plan())} checks"
+                     + (f", including {d['pack_names']['jurisdiction']} rules" if d["jurisdiction"] != "generic" else "")
+                     + (f" and {d['pack_names']['sector']} metrics" if d['pack_names'].get('sector') else "")
+                     + "): test earnings quality, contract risk and the commercial story in parallel, then challenge "
+                       "every number against what the seller has claimed.")
     else:
         emit("agent_status", AGENT, status="working", detail="Breaking the question into sub-tasks")
         plan = decompose(question)

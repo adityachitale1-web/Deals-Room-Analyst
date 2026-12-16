@@ -9,6 +9,8 @@ question lands in the Q&A tracker. Nobody has to ask.
 """
 from __future__ import annotations
 
+import re
+
 from app.agents.context import emit
 from app.agents.toolbelt import doc_node
 from app.graphdb.store import get_graph
@@ -23,7 +25,7 @@ def _spec(key: str) -> dict:
 
 def fmt_value(v: float, unit: str) -> str:
     """'AED 88m', '21.4%', '5'."""
-    if unit and unit.startswith(("AED", "USD", "INR", "SAR")):
+    if unit and re.match(r"^[A-Z]{3}\b", unit):
         return f"{unit.split()[0]} {v:,.4g}m" if unit.endswith("m") else f"{unit} {v:,g}"
     return f"{v:g}{unit}"
 

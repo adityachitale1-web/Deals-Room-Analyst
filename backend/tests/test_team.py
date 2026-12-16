@@ -68,7 +68,7 @@ def test_six_agents_took_part(team_run):
 def test_discrepancies_and_questions(team_run):
     _, mem = team_run
     keys = {d["key"] for d in mem.discrepancies("t")}
-    assert {"net_debt_aed_m", "top10_customer_share_pct", "eosb_liability_aed_m", "adjusted_ebitda_aed_m", "fze_non_qualifying_pct"} <= keys
+    assert {"net_debt_m", "top10_customer_share_pct", "eosb_liability_m", "adjusted_ebitda_m", "free_zone_non_qualifying_pct"} <= keys
     linked = {q["linked_id"] for q in mem.questions("t")}
     assert all(d["disc_id"] in linked for d in mem.discrepancies("t"))
 
@@ -131,6 +131,6 @@ def test_seller_loop_closes_and_reopens(team_run):
     r = load_round()
     start_seller_review("t", r["answers"], sender=r["from"], date=r["date"], background=False)
     by_key = {d["key"]: d["status"] for d in mem.discrepancies("t")}
-    assert by_key["fze_non_qualifying_pct"] == "resolved"     # seller agrees with the data
-    assert by_key["eosb_liability_aed_m"] == "reopened"        # restates the provision with no evidence
+    assert by_key["free_zone_non_qualifying_pct"] == "resolved"     # seller agrees with the data
+    assert by_key["eosb_liability_m"] == "reopened"        # restates the provision with no evidence
     assert by_key["max_top20_contraction_pct"] == "reopened"   # own letter contradicts the answer

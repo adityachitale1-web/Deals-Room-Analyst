@@ -1,4 +1,4 @@
-import type { AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, RulePack, Snapshot, TimelineEntry } from "./types";
+import type { ActiveDeal, DealMap, DealSummary, Pack, AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, RulePack, Snapshot, TimelineEntry } from "./types";
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
@@ -7,6 +7,16 @@ async function j<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  deal: () => j<ActiveDeal>("/api/deal"),
+  deals: () => j<DealSummary[]>("/api/deals"),
+  packs: () => j<{ deal_types: Pack[]; jurisdictions: Pack[]; sectors: Pack[] }>("/api/packs"),
+  dealMap: () => j<DealMap>("/api/deal-map"),
+  activate: (deal: string) => j<{ deal_id: string }>(`/api/deals/${deal}/activate`, { method: "POST" }),
+  createDeal: async (form: FormData) => {
+    const r = await fetch("/api/deals", { method: "POST", body: form });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({ detail: r.statusText }))).detail);
+    return r.json() as Promise<{ deal_id: string; files: string[]; map: DealMap }>;
+  },
   health: () => j<{ ok: boolean; llm: boolean; model: string | null; mode: string; graph: { backend: string; neo4j_error: string | null } }>("/api/health"),
   snapshot: (deal: string, role: string) => j<Snapshot>(`/api/deals/${deal}?role=${role}`),
   charts: (deal: string) => j<Charts>(`/api/deals/${deal}/charts`),

@@ -40,18 +40,13 @@ from app.memory.store import get_memory
 from app.rules import deal
 
 AGENT = "red_team"
-NUM = re.compile(r"(?:AED\s*)?(\d+(?:\.\d+)?)\s*(m\b|million|%)", re.I)
+NUM = re.compile(r"(?:[A-Z]{3}\s*|[$£€]\s*)?(\d+(?:\.\d+)?)\s*(m\b|million|%)", re.I)
 
-# Where the Librarian files a document the seller sends, by what it is.
-FILING = [
-    (r"master services agreement|renewal letter|customer agreement", "02_Legal/Customer_Agreements"),
-    (r"\blease\b", "02_Legal/Leases"),
-    (r"loan|facility|waiver", "02_Legal/Debt"),
-    (r"licen[cs]e", "02_Legal/Licences"),
-    (r"corporate tax|\bvat\b|tax registration", "04_Tax"),
-    (r"emiratisation|mohre|payroll|\bwps\b|employee|gratuity", "05_HR"),
-    (r"board|minutes|shareholder", "07_Corporate"),
-]
+CONTRACT_TYPES = {"customer_contract", "renewal_letter"}
+
+
+def _cur() -> str:
+    return deal()["currency"]
 
 
 def _numbers(text: str) -> list[tuple[float, str]]:
@@ -75,11 +70,14 @@ def file_document(src: Path) -> dict:
     """The Librarian's classification of an incoming upload, by content."""
     text = _text_of(src)
     head = text[:600].lower()
-    folder = next((f for rx, f in FILING if re.search(rx, head)), "07_Corporate")
+    from app.vdr.mapper import TYPE_CATEGORY, classify
+
+    doc_type = classify(src.name, src.stem, head, src.suffix.lower().lstrip("."))
+    folder = f"{TYPE_CATEGORY.get(doc_type, 'Corporate')}/{doc_type or 'other'}"
     dest = get_settings().uploads_dir / folder / src.name
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(src, dest)
-    return {"file": src.name, "folder": folder, "path": f"{folder}/{src.name}", "text": text}
+    return {"file": src.name, "folder": folder, "doc_type": doc_type, "path": f"{folder}/{src.name}", "text": text}
 
 
 def _reindex() -> None:
@@ -121,8 +119,8 @@ def _review(deal_id: str, q: dict, discs: list[dict], answer: str, filed: list[d
         said_m = [v for v, u in said if u == "m"]
         doc_m = [v for v, u in in_doc if u == "m"]
         if said_m and doc_m and not any(abs(a - b) < 0.05 for a in said_m for b in doc_m):
-            return "reopened", (f"The seller's own document ({doc['file']}) says {', '.join(f'AED {v:g}m' for v in doc_m[:2])}, "
-                                f"not {', '.join(f'AED {v:g}m' for v in said_m[:2])} as the answer states.")
+            return "reopened", (f"The seller's own document ({doc['file']}) says {', '.join(f'{_cur()} {v:g}m' for v in doc_m[:2])}, "
+                                f"not {', '.join(f'{_cur()} {v:g}m' for v in said_m[:2])} as the answer states.")
     # 2. A missing-document request.
     if q["source"] == "librarian":
         if filed and not missing_now:
@@ -199,7 +197,7 @@ def review_answers(deal_id: str, run_id: str, answers: list[dict], *, sender: st
         _reindex()
         triage = run_librarian(deal_id, last_run, ask=False)
         rerun = ["L-COC", "L-MFN", "L-UNCAPPED", "L-EXCL", "L-AUTORENEW", "C-COC-EXPOSURE"] if any(
-            "Customer_Agreements" in d["folder"] for _, _, _, fl in staged for d in fl) else []
+            d.get("doc_type") in CONTRACT_TYPES for _, _, _, fl in staged for d in fl) else []
         for cid in rerun:
             check = BY_ID[cid]
             old = next((f for f in mem.findings(deal_id) if f["check_id"] == cid and f["status"] != "dropped"), None)

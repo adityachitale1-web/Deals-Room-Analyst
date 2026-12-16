@@ -1,12 +1,12 @@
 """Data Room Librarian / Triage agent.
 
 Before any specialist starts, the Librarian:
-  1. files every upload under Financials, Legal, Commercial, Tax, HR,
-     Compliance & Security or Corporate,
+  1. runs the Data Room Mapper: gives every upload a standard document type
+     and category, and maps every spreadsheet onto standard fields,
   2. checks the room against a standard due-diligence request list,
      including a signed contract for each of the top 10 customers,
-  3. finds duplicate files and superseded drafts (SPA v2 "final" vs the
-     v3 redline) and says which version the team will rely on,
+  3. finds duplicate files and superseded drafts (a "final" SPA vs a later
+     redline) and says which version the team will rely on,
   4. lists hardcoded overrides found by the formula-aware spreadsheet reader,
   5. builds the base of the knowledge graph: the company, its documents,
      top customers, account managers, contracts and who is party to them.
@@ -24,19 +24,20 @@ from app.memory.store import get_memory
 from app.rules import company as company_name, deal, rules
 from app.tools.cells import overrides
 from app.vdr.ingest import connect
+from app.vdr.mapper import has, load_map
 
 AGENT = "librarian"
 
 
 
-def request_list() -> list[tuple[str, str, str]]:
-    """The deal's standard request list plus the items the jurisdiction's rule pack adds."""
-    return [tuple(x) for x in deal()["request_list"]] + [tuple(x) for x in rules().get("request_list", [])]
+def request_list() -> list[tuple[str, str, object]]:
+    """The deal type's standard request list plus what the jurisdiction and sector packs add."""
+    return [tuple(x) for x in deal()["request_list"]]
 
 
-CONTRACT_TYPES = [("Customer_Agreements", "customer"), ("Supplier_Agreements", "supplier"), ("Leases", "lease"),
-                  ("Debt", "debt"), ("Employment_Agreements", "employment"), ("Transaction_Documents", "transaction"),
-                  ("Licences", "licence")]
+CONTRACT_TYPES = {"customer_contract": "customer", "supplier_contract": "supplier", "lease": "lease",
+                  "debt_agreement": "debt", "shareholder_loan": "debt", "employment_agreement": "employment",
+                  "spa": "transaction", "nda": "transaction", "licence": "licence"}
 
 
 def _documents() -> list[dict]:
@@ -46,11 +47,14 @@ def _documents() -> list[dict]:
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def _contract_type(path: str) -> str | None:
-    for part, t in CONTRACT_TYPES:
-        if f"/{part}/" in path:
-            return t
-    return None
+def _norm(name: str | None) -> str:
+    return re.sub(r"\b(llc|l\.?l\.?c|ltd|limited|plc|inc|fze|fzco|gmbh|pjsc|psc|co|company|group|holdings?)\b|[^a-z0-9 ]", "",
+                  (name or "").lower()).strip()
+
+
+def _same_party(a: str | None, b: str | None) -> bool:
+    x, y = _norm(a), _norm(b)
+    return bool(x and y) and (x == y or x in y or y in x)
 
 
 def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
@@ -59,10 +63,15 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
     with ToolBelt(deal_id, run_id, AGENT) as belt:
         docs = _documents()
         belt._log("inventory", {"source": "vdr.documents"}, {"documents": len(docs)}, [])
-        top = records("""SELECT customer_name, revenue_fy2025_aed_m, account_manager, billing_entity,
-                         ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rev_rank,
-                         ROUND(100*revenue_fy2025_aed_m/SUM(revenue_fy2025_aed_m) OVER (),2) AS rev_pct
-                         FROM customers QUALIFY rev_rank <= 20 ORDER BY rev_rank""")
+        top = []
+        if has("customers", "customer", "revenue_current"):
+            am = "account_manager" if has("customers", "account_manager") else "NULL"
+            be = "billing_entity" if has("customers", "billing_entity") else "NULL"
+            top = records(f"""SELECT customer AS customer_name, revenue_current AS revenue, {am} AS account_manager,
+                             {be} AS billing_entity, ROW_NUMBER() OVER (ORDER BY revenue_current DESC) AS rev_rank,
+                             ROUND(100*revenue_current/SUM(revenue_current) OVER (),2) AS rev_pct
+                             FROM std_customers WHERE revenue_current IS NOT NULL QUALIFY rev_rank <= 20 ORDER BY rev_rank""")
+        dmap = load_map()
     pace()
 
     # 1. Folders
@@ -71,24 +80,27 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
         folders.setdefault(d["category"], []).append(d)
 
     # 2. Request list
-    names = " ".join(d["path"] for d in docs)
-    msa_parties = {d["counterparty"] for d in docs if _contract_type(d["path"]) == "customer" and d["counterparty"]}
+    msa_parties = [d["counterparty"] or d["title"] or d["file"] for d in docs if d["doc_type"] == "customer_contract"]
     top10 = [c for c in top if c["rev_rank"] <= 10]
-    missing_msas = [c["customer_name"] for c in top10 if c["customer_name"] not in msa_parties]
-    executed_spa = any(d["family"] == "SPA" and d["status"] == "executed" for d in docs)
+    missing_msas = [c["customer_name"] for c in top10 if not any(_same_party(c["customer_name"], p) for p in msa_parties)]
+    spas = [d for d in docs if d["doc_type"] == "spa" and not d["duplicate_of"]]
+    executed_spa = any(d["status"] == "executed" for d in spas)
     checklist = []
-    for item, folder, rx in request_list():
-        if item.startswith("Signed contracts for the top 10"):
-            ok = not missing_msas
-            note = (f"{10 - len(missing_msas)} of 10 found; missing: {', '.join(missing_msas)}" if missing_msas
-                    else "All 10 found")
-        elif item.startswith("Share purchase agreement"):
+    for item, folder, types in request_list():
+        if types == "top10_contracts":
+            if not top10:
+                ok, note = False, "No customer list with revenue, so the top 10 cannot be checked"
+            else:
+                ok = not missing_msas
+                note = (f"{len(top10) - len(missing_msas)} of {len(top10)} found; missing: {', '.join(missing_msas)}"
+                        if missing_msas else f"All {len(top10)} found")
+        elif types == "executed_spa":
             ok = executed_spa
-            drafts = [f"{d['file']} ({d['status_raw']})" for d in docs if d["family"] == "SPA"]
-            note = ("Only drafts: " + ", ".join(drafts)) if not ok else "Executed version present"
+            drafts = [f"{d['file']} ({d['status_raw'] or d['status']})" for d in spas]
+            note = ("Only drafts: " + ", ".join(drafts)) if drafts and not ok else "Executed version present" if ok else "Not found in VDR"
         else:
-            hits = [d["file"] for d in docs if re.search(rx, d["path"], re.I)]
-            ok, note = bool(hits), ", ".join(hits[:3]) if hits else "Not found in VDR"
+            hits = [d["file"] for d in docs if d["doc_type"] in (types or [])]
+            ok, note = bool(hits), ", ".join(hits[:3]) + (f" and {len(hits) - 3} more" if len(hits) > 3 else "") if hits else "Not found in VDR"
         checklist.append({"item": item, "folder": folder, "present": ok, "note": note})
     missing = [c for c in checklist if not c["present"]]
 
@@ -97,6 +109,8 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
     versions = []
     for fam in sorted({d["family"] for d in docs if d["family"] and d["version"] is not None}):
         chain = sorted([d for d in docs if d["family"] == fam and d["version"] is not None], key=lambda d: d["version"])
+        if len(chain) < 2:
+            continue
         latest = next((d for d in chain if d["is_latest"]), chain[-1])
         versions.append({"family": fam, "files": [{"file": d["file"], "version": d["version"], "status": d["status_raw"],
                                                    "date": str(d["doc_date"] or ""), "latest": d["is_latest"]} for d in chain],
@@ -124,20 +138,21 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
     cust_uid = {}
     for c in top:
         uid = g.node(deal_id, "Customer", c["customer_name"], name=c["customer_name"], rev_rank=c["rev_rank"],
-                     rev_pct=c["rev_pct"], revenue_aed_m=c["revenue_fy2025_aed_m"], billed_by=c["billing_entity"])
+                     rev_pct=c["rev_pct"], revenue_m=c["revenue"], billed_by=c["billing_entity"] or "")
         cust_uid[c["customer_name"]] = uid
         g.edge(company, "SERVES", uid)
-        ent = g.node(deal_id, "Entity", c["billing_entity"], name=c["billing_entity"],
-                     kind="free zone" if "FZE" in c["billing_entity"] else "mainland")
-        g.edge(company, "OWNS", ent)
-        g.edge(ent, "BILLS", uid)
+        if c["billing_entity"]:
+            ent = g.node(deal_id, "Entity", c["billing_entity"], name=c["billing_entity"],
+                         kind="free zone" if re.search(r"\bfz(e|co|-?llc)\b|free ?zone", c["billing_entity"], re.I) else "onshore")
+            g.edge(company, "OWNS", ent)
+            g.edge(ent, "BILLS", uid)
         am = c["account_manager"]
         if am:
             p = g.node(deal_id, "Person", am, name=am, role="Account manager")
             g.edge(p, "MANAGES", uid)
     contracts = 0
     for d in docs:
-        ctype = _contract_type(d["path"])
+        ctype = CONTRACT_TYPES.get(d["doc_type"] or "")
         if not ctype or d["duplicate_of"]:
             continue
         k = g.node(deal_id, "Contract", d["file"], name=d["title"] or d["file"], contract_type=ctype,
@@ -147,13 +162,12 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
         contracts += 1
         party = d["counterparty"]
         if ctype == "employment":
-            m = re.search(r"Employment_Agreement_(\w+?)_(.+)\.docx", d["file"])
-            if m:
-                party = m.group(2).replace("_", " ")
-                g.edge(g.node(deal_id, "Person", party, name=party, role=m.group(1)), "PARTY_TO", k)
+            if party:
+                g.edge(g.node(deal_id, "Person", party, name=party, role="Executive"), "PARTY_TO", k)
             continue
-        if party and party in cust_uid:
-            g.edge(cust_uid[party], "PARTY_TO", k)
+        match = next((cname for cname in cust_uid if _same_party(cname, party)), None) if party else None
+        if match:
+            g.edge(cust_uid[match], "PARTY_TO", k)
         elif party:
             g.edge(g.node(deal_id, "Counterparty", party, name=party, kind=ctype), "PARTY_TO", k)
     for c in missing_msas:
@@ -164,8 +178,8 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
     for c in (missing if ask else []):
         q = (f"Please upload the signed customer agreements for {', '.join(missing_msas)} (top 10 customers)."
              if c["item"].startswith("Signed contracts") else
-             "Please confirm whether an executed SPA exists; the room holds only drafts (v2 unsigned, v3 buyer redline)."
-             if c["item"].startswith("Share purchase") else f"Please add to the data room: {c['item']}.")
+             f"Please confirm whether an executed transaction agreement exists; the room holds only drafts ({c['note'].replace('Only drafts: ', '')})."
+             if c["item"].startswith("Share purchase") and c["note"].startswith("Only drafts") else f"Please add to the data room: {c['item']}.")
         mem.add_question(deal_id, run_id, {"question": q, "category": "Missing document", "priority":
                                            "High" if c["item"].startswith("Signed contracts") else "Medium",
                                            "owner": AGENT, "source": "librarian", "linked_id": c["item"]})
@@ -186,6 +200,12 @@ def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
                       for o in ovs],
         "restricted": restricted,
         "graph": {"customers": len(top), "contracts": contracts},
+        "mapping": {"classified": sum(1 for d in docs if d["doc_type"]), "unclassified": dmap.get("unclassified", []),
+                    "datasets": {k: {"file": next((d["file"] for d in docs if d["doc_id"] == v["doc_id"]), None),
+                                     "columns": {f: c["column"] for f, c in v["columns"].items()},
+                                     "unmapped": v.get("unmapped_fields", [])} for k, v in dmap.get("datasets", {}).items()},
+                    "missing_datasets": dmap.get("missing_datasets", []),
+                    "doc_types": {t: len(f) for t, f in dmap.get("by_type", {}).items()}},
     }
     emit("triage", AGENT, **result)
     emit("agent_status", AGENT, status="done",

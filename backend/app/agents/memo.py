@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 
 from app.agents.context import emit, pace
-from app.agents.playbook import CATEGORY, OWNERS
+from app.agents.playbook import CATEGORY, OWNERS, find_in, question_for
 from app.graphdb.store import get_graph
 from app.llm import ask_text, llm_available
 from app.memory.store import get_memory
@@ -26,33 +26,6 @@ AGENT = "deal_lead"
 PENALTY = {"High": 5.0, "Medium": 2.0, "Low": 0.75}
 CATEGORIES = list(CATEGORY.values())
 SEV = {"High": 0, "Medium": 1, "Low": 2}
-UAE_CHECKS = {"F-GRATUITY", "F-CT", "L-EMIRATISATION", "L-LICENCE", "F-RELATED-PARTY"}
-
-QUESTION_BANK = {
-    "F-QOE-ADDBACKS": "Provide support for the gratuity true-up, fleet maintenance and route optimisation add-backs, and explain why Emiratisation contributions are treated as one-off.",
-    "F-QOE-OVERRIDE": "Why is Adjusted EBITDA typed into the QoE summary rather than linked, and what drives the FY2027 revenue override?",
-    "F-LEDGER-TIE": "Reconcile FY2025 EBITDA in the December management accounts to the general ledger and audited accounts.",
-    "F-DEBT": "Confirm all debt and debt-like items, the lender's position on change of control and the family's plan for the shareholder loan.",
-    "F-GRATUITY": "Provide the employee-level end-of-service gratuity calculation behind the provision, and the actuarial report if any.",
-    "F-CT": "Provide the FZE's corporate tax registration, the de minimis calculation for FY2024 and FY2025, and the tax adviser's written advice.",
-    "F-RELATED-PARTY": "Will Al Faris Properties sign a new lease at market rent before closing, and will the Chairman's loan be waived or repaid?",
-    "F-WC": "Provide an aged receivables listing and explain the rise in collection days, especially for healthcare customers.",
-    "L-COC": "List every agreement with a change-of-control right and the consent strategy for each.",
-    "L-UNCAPPED": "Why were uncapped indemnities given to Medina Health Group and Crescent Pharma, and what insurance covers spoiled goods?",
-    "L-MFN": "Has any customer received rates that would trigger the most-favoured-customer clauses?",
-    "L-EXCL": "Confirm the scope and end date of the Corniche Foods exclusivity.",
-    "L-EXEC-COC": "Will the CEO accept a retention package in place of the single-trigger change-of-control bonus?",
-    "L-EMIRATISATION": "Provide MoHRE and WPS records of UAE nationals in skilled jobs, and the 2026 hiring plan with names and start dates.",
-    "L-LICENCE": "Has the free zone authority been notified of mainland trading, and when will all mainland billing move to the LLC?",
-    "C-CONC": "Provide revenue by customer for three years and signed contracts for every top-10 customer.",
-    "C-COHORT": "Explain the SkyServe decline and provide its signed renewal terms.",
-    "C-TOP-RENEW": "Which top-10 customers trade on expired contracts, and what renewal terms are being negotiated?",
-    "C-COC-EXPOSURE": "Which customers have been approached for change-of-control consent, and what is their position?",
-    "C-GROWTH": "Bridge the 18% CAGR plan to named customers, the Abu Dhabi hub ramp-up and pricing; provide a downside case.",
-    "C-AM": "What retention arrangements exist for Rashid Khan and the other key account managers?",
-}
-
-
 def score_deal(findings: list[dict]) -> tuple[int, dict, str]:
     verified = [f for f in findings if f["status"] == "verified"]
     pen = {c: 0.0 for c in CATEGORIES}
@@ -129,36 +102,71 @@ def _questions(deal_id: str, run_id: str, findings: list[dict]) -> None:
     mem = get_memory()
     asked = {(q["source"], q["linked_id"]) for q in mem.questions(deal_id)}
     for f in findings:
-        q = QUESTION_BANK.get(f["check_id"])
+        q = question_for(f["check_id"], f.get("metric") or {})
         if q and f["status"] == "verified" and f["kind"] == "risk" and f["severity"] in ("High", "Medium") \
                 and ("finding", f["finding_id"]) not in asked:
             mem.add_question(deal_id, run_id, {"question": q, "category": f["category"], "priority": f["severity"],
                                                "owner": f["owner"], "source": "finding", "linked_id": f["finding_id"]})
 
 
-def price_implications(findings: list[dict]) -> dict | None:
-    """What the findings mean for the price, with every number from a deterministic calculation."""
+DEBT_LIKE = [  # (check, metric, label, words that show the latest SPA draft deals with it)
+    ("F-GRATUITY", "shortfall_m", "End-of-service gratuity shortfall", r"gratuity|end[- ]of[- ]service"),
+    ("F-CT", "tax_exposure_m", "Unprovided corporate tax", r"corporate tax|tax indemnit"),
+    ("F-DEBT", "shareholder_loan_m", "Related-party loans (due on change of control)", r"shareholder loan|related[- ]party loan"),
+    ("L-EMIRATISATION", "contribution_m", "Emiratisation contributions due this year if unfilled", r"emiratisation"),
+]
+
+
+def price_implications(findings: list[dict], deal_id: str | None = None) -> dict | None:
+    """What the findings mean for the price, with every number from a deterministic calculation.
+
+    The price basis comes from the deal-type pack: a multiple of adjusted EBITDA (buyout) or of
+    ARR (growth equity), comparing what the seller claims with what survives diligence."""
     by = {f["check_id"]: f for f in findings if f["status"] == "verified"}
-    q, spa = (by.get("F-QOE-ADDBACKS") or {}).get("metric") or {}, (by.get("L-SPA") or {}).get("metric") or {}
-    if not q or not spa.get("purchase_price_aed_m"):
+    spa = (by.get("L-SPA") or {}).get("metric") or {}
+    if not spa.get("purchase_price_m"):
         return None
-    price, mgmt, dil = spa["purchase_price_aed_m"], q["mgmt_adjusted_aed_m"], q["diligence_adjusted_aed_m"]
+    basis = "ARR" if "ARR" in str(deal()["deal_type_pack"].get("price_basis", "")) else "EBITDA"
+    if basis == "ARR":
+        data = ((by.get("F-REV-TREND") or {}).get("metric") or {}).get("revenue_m")
+        claims = [f["value"] for f in get_memory().facts(deal_id, "arr_m") if f["kind"] == "claim"] if deal_id else []
+        if not data or not claims:
+            return None
+        price, mgmt, dil = spa["purchase_price_m"], max(claims), data
+    else:
+        q = (by.get("F-QOE-ADDBACKS") or {}).get("metric") or {}
+        if not q.get("diligence_adjusted_m"):
+            return None
+        price, mgmt, dil = spa["purchase_price_m"], q["mgmt_adjusted_m"], q["diligence_adjusted_m"]
     mult = calc("multiple", value=price, base=mgmt)
     ev_dil = calc("product", a=mult["result"], b=dil)
     gap = calc("total", values=[price, -ev_dil["result"]])
     items = []
-    for cid, key, label, covered in [
-            ("F-GRATUITY", "shortfall_aed_m", "End-of-service gratuity shortfall", "treated as debt in SPA v3"),
-            ("F-CT", "tax_exposure_aed_m", "Unprovided FZE corporate tax, FY2024-25", "specific indemnity in SPA v3"),
-            ("F-DEBT", "shareholder_loan_aed_m", "Chairman's shareholder loan (due on change of control)", "treated as debt in SPA v3"),
-            ("L-EMIRATISATION", "contribution_2026_aed_m", "Emiratisation contributions due for 2026 if unfilled", "not covered; recurring cost")]:
+    for cid, key, label, words in DEBT_LIKE:
         v = ((by.get(cid) or {}).get("metric") or {}).get(key)
         if v:
+            hit = find_in("spa", words, "Latest transaction draft")
+            covered = "covered in the latest draft" if hit else "not covered in the latest draft"
             items.append({"label": label, "value": v, "covered": covered, "check_id": cid})
-    total_items = calc("total", values=[i["value"] for i in items])
+    total_items = calc("total", values=[i["value"] for i in items] or [0])
     return {"price": price, "mgmt_ebitda": mgmt, "diligence_ebitda": dil, "implied_multiple": mult["result"],
             "value_on_diligence_ebitda": ev_dil["result"], "gap": gap["result"], "debt_like": items,
-            "debt_like_total": total_items["result"], "calcs": [mult, ev_dil, gap, total_items]}
+            "debt_like_total": total_items["result"], "basis": basis, "calcs": [mult, ev_dil, gap, total_items]}
+
+
+def _structure(px: dict, by: dict) -> str:
+    parts = []
+    cov = [i["label"].split(" (")[0].lower() for i in px["debt_like"] if not i["covered"].startswith("not")]
+    unc = [i["label"].split(" (")[0].lower() for i in px["debt_like"] if i["covered"].startswith("not")]
+    if cov:
+        parts.append(f"Keep the protections the latest draft already has ({', '.join(cov)})")
+    if unc:
+        parts.append(f"add price cuts or specific indemnities for {', '.join(unc)}")
+    if "F-RELATED-PARTY" in by:
+        parts.append("make market-rate related-party terms a condition of closing")
+    if "L-COC" in by or "C-COC-EXPOSURE" in by:
+        parts.append("get change-of-control consents from key customers and lenders before signing")
+    return ("; ".join(parts) + ".")[:1].upper() + ("; ".join(parts) + ".")[1:] if parts else "No structural protections identified."
 
 
 def _qa_status(questions: list[dict]) -> dict:
@@ -183,7 +191,8 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     score, breakdown, rec = score_deal(findings)
     verified = [f for f in findings if f["status"] == "verified"]
     risks = sorted([f for f in verified if f["kind"] == "risk"], key=lambda f: (SEV[f["severity"]], -f["confidence"]))
-    local = [f for f in risks if f["check_id"] in UAE_CHECKS]
+    local_ids = set(rules().get("checks") or [])
+    local = [f for f in risks if f["check_id"] in local_ids]
     highs = [f for f in risks if f["severity"] == "High" and f not in local]
     others = [f for f in risks if f["severity"] != "High" and f not in local]
     strengths = [f for f in verified if f["kind"] == "strength"]
@@ -193,7 +202,7 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     questions = mem.questions(deal_id)
     qa = _qa_status(questions)
     refs = _Refs()
-    px = price_implications(findings)
+    px = price_implications(findings, deal_id)
     reviews = {(e.get("meta") or {}).get("question_id"): e["text"] for e in mem.timeline(deal_id) if e["kind"] == "seller_review"}
     by = {f["check_id"]: f for f in verified}
     cur = deal()["currency"]
@@ -201,14 +210,18 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     summary = (f"The team reviewed {deal_row.get('target', 'the target')} and verified {len(verified)} findings "
                f"({len([f for f in risks if f['severity'] == 'High'])} high severity). The seller's claims differ from the data room "
                f"in {len(discs)} places. The deal scores {score}/100, so the recommendation is **{rec}**.")
-    if px:
+    if px and px["basis"] == "ARR":
+        summary += (f" ARR in the data room is {money(px['diligence_ebitda'])}, not the {money(px['mgmt_ebitda'])} the seller presents; "
+                    f"at the multiple implied by the latest draft that is worth about {money(px['value_on_diligence_ebitda'], 0)} "
+                    f"against {money(px['price'], 0)} on the table.")
+    elif px:
         summary += (f" Earnings that survive diligence are {money(px['diligence_ebitda'])}, not the {money(px['mgmt_ebitda'], 2)} "
-                    f"in management's bridge, which at the multiple implied by the latest SPA draft is worth about "
+                    f"in management's bridge, which at the multiple implied by the latest draft is worth about "
                     f"{money(px['value_on_diligence_ebitda'], 0)} against {money(px['price'], 0)} on the table.")
     if llm_available():
         llm = ask_text(
             "You are an associate at a private equity fund writing the executive summary of an investment committee memo "
-            "on a UAE buyout. One paragraph of 4 to 5 plain-English sentences for readers new to private equity. Use only the "
+            f"on a {deal()['pack_names']['deal_type'].lower()} ({deal()['pack_names']['jurisdiction']}). One paragraph of 4 to 5 plain-English sentences for readers new to private equity. Use only the "
             "facts given; add no numbers that are not in them.",
             json.dumps({"target": deal_row.get("target"), "score": score, "recommendation": rec, "price": px and {
                 k: v for k, v in px.items() if k != "calcs"}, "high_risks": [f["title"] + ": " + f["claim"] for f in risks if f["severity"] == "High"],
@@ -217,30 +230,38 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
             summary = llm.strip()
 
     lines = [
-        f"# Investment Committee memo: {deal_row.get('target', '')}", "",
-        f"**Recommendation: {rec}**  |  **Deal score: {score}/100**  |  Buyer: {deal()['buyer']}  |  Jurisdiction: {rules()['name']}", "",
+        f"# {deal()['deal_type_pack'].get('memo_title', 'Investment committee memo')}: {deal_row.get('target', '')}", "",
+        f"**Recommendation: {rec}**  |  **Deal score: {score}/100**  |  Investor: {deal()['buyer']}  |  "
+        f"Deal type: {deal()['pack_names']['deal_type']}  |  Jurisdiction: {rules()['name']}", "",
         f"*Mandate:* {deal_row.get('mandate', '')}", "",
         "## 1. Executive summary", summary, "",
     ]
-    if px:
-        t = [f for f in mem.facts(deal_id, "adjusted_ebitda_aed_m") if "QoE summary" in (f["asserted_by"] or "")]
+    if px and px["basis"] == "ARR":
+        lines += ["## 2. Price implications",
+                  f"- **Real ARR.** The seller presents {money(px['mgmt_ebitda'])}; the customer schedule shows "
+                  f"**{money(px['diligence_ebitda'])}**. {refs.add(by['F-REV-TREND'])}",
+                  f"- **Valuation.** The latest draft prices the company at {money(px['price'], 0)}, {px['implied_multiple']:g}x the "
+                  f"presented ARR. The same multiple on the data room's ARR gives **{money(px['value_on_diligence_ebitda'], 0)}**, "
+                  f"{money(px['gap'], 0)} less. {refs.add(by['L-SPA'])}",
+                  "- **Structure.** " + _structure(px, by), ""]
+    elif px:
+        t = [f for f in mem.facts(deal_id, "adjusted_ebitda_m") if "QoE summary" in (f["asserted_by"] or "")]
         typed = f" (typed as {money(t[0]['value'])} in the QoE summary)" if t else ""
         lines += ["## 2. Price implications",
-                  f"- **Real earnings.** Reported EBITDA {money(by['F-QOE-ADDBACKS']['metric']['reported_ebitda_aed_m'])}; management's "
+                  f"- **Real earnings.** Reported EBITDA {money(by['F-QOE-ADDBACKS']['metric']['reported_ebitda_m'])}; management's "
                   f"bridge {money(px['mgmt_ebitda'], 2)}{typed}; diligence-adjusted "
                   f"**{money(px['diligence_ebitda'])}**. {refs.add(by['F-QOE-ADDBACKS'])}",
-                  f"- **Enterprise value.** SPA v3 offers {money(px['price'], 0)}, {px['implied_multiple']:g}x management's EBITDA. "
+                  f"- **Enterprise value.** The latest draft offers {money(px['price'], 0)}, {px['implied_multiple']:g}x management's EBITDA. "
                   f"The same multiple on diligence EBITDA gives **{money(px['value_on_diligence_ebitda'], 0)}**, "
                   f"{money(px['gap'], 0)} less. {refs.add(by['L-SPA'])}",
                   "- **Debt-like items to deduct from equity** (" + money(px["debt_like_total"], 2) + " in total):",
                   *[f"  - {i['label']}: {money(i['value'], 2)} ({i['covered']}) {refs.add(by[i['check_id']])}" for i in px["debt_like"]],
-                  "- **Structure.** Keep the SPA v3 specific indemnities (corporate tax, gratuity, Emiratisation), make the "
-                  "related-party lease reset and shareholder loan waiver conditions precedent, and get change-of-control consents "
-                  "from the top customers and the bank before signing.", ""]
+                  "- **Structure.** " + _structure(px, by), ""]
+    lines += ["## 3. Red flags", *([_bullet(f, refs) for f in highs] or ["- None verified."]), ""]
+    if local_ids:
+        lines += [f"## 4. {rules()['name']}-specific exposure (rule pack checked {rules().get('checked_on')})",
+                  *([_bullet(f, refs) for f in local] or ["- None found."]), ""]
     lines += [
-        "## 3. Red flags", *([_bullet(f, refs) for f in highs] or ["- None verified."]), "",
-        f"## 4. {rules()['name']}-specific exposure (rule pack checked {rules()['checked_on']})",
-        *([_bullet(f, refs) for f in local] or ["- None found."]), "",
         "## 5. Other risks", *([_bullet(f, refs) for f in others] or ["- None."]), "",
         "## 6. Strengths", *([f"- **{f['title']}**. {f['claim']} {refs.add(f)}" for f in strengths] or ["- None recorded."]), "",
     ]

@@ -33,3 +33,5 @@ langfuse>=2.55
 # Tests
 pytest>=8.3
 httpx>=0.28
+python-multipart>=0.0.9
+streamlit>=1.50

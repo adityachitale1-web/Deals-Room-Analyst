@@ -43,10 +43,10 @@ def _index():
     with connect() as con:
         cols = ["block_id", "doc_id", "seq", "kind", "page", "bbox", "section", "text", "table_rows",
                 "file", "path", "folder", "category", "family", "version", "status", "doc_date", "counterparty",
-                "access", "is_latest", "duplicate_of", "superseded_by"]
+                "access", "is_latest", "duplicate_of", "superseded_by", "doc_type"]
         rows = con.execute(f"""SELECT b.block_id, b.doc_id, b.seq, b.kind, b.page, b.bbox, b.section, b.text, b.table_rows,
             d.file, d.path, d.folder, d.category, d.family, d.version, d.status, d.doc_date, d.counterparty,
-            d.access, d.is_latest, d.duplicate_of, d.superseded_by
+            d.access, d.is_latest, d.duplicate_of, d.superseded_by, d.doc_type
             FROM blocks b JOIN documents d USING (doc_id) ORDER BY b.block_id""").fetchall()
     blocks = []
     for r in rows:
@@ -107,7 +107,7 @@ def citation(b: dict, snippet: str | None = None) -> dict:
 
 def search(query: str, *, role: str = DEFAULT_ROLE, k: int = 5, folders: list[str] | None = None,
            kinds: list[str] | None = None, include_versions: bool = False, file: str | None = None,
-           min_score: float = 0.12) -> dict:
+           min_score: float = 0.12, doc_types: list[str] | None = None) -> dict:
     blocks, bm25, vec = _index()
     terms = [t for t in tokenize(query) if t not in QUERY_STOP] or tokenize(query)
     kw = bm25.get_scores(terms)
@@ -122,6 +122,8 @@ def search(query: str, *, role: str = DEFAULT_ROLE, k: int = 5, folders: list[st
         if not include_versions and b["superseded_by"]:
             return False
         if folders and b["folder"] not in folders and b["category"] not in folders:
+            return False
+        if doc_types and b["doc_type"] not in doc_types:
             return False
         if b["kind"] not in (kinds or ["paragraph", "table", "footnote"]):
             return False
@@ -173,7 +175,8 @@ def find_sentence(file: str, pattern: str, role: str = DEFAULT_ROLE) -> dict | N
     for b in mine:
         if not allowed(role, b["access"]):
             continue
-        for sent in re.split(r"(?<=[.!?])\s+", b["text"]):
+        parts = b["text"].split("\n") if b["kind"] == "table" else re.split(r"(?<=[.!?])\s+", b["text"])
+        for sent in parts:
             if rx.search(sent):
                 return citation(b, sent.strip())
     return None

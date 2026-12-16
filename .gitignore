@@ -10,3 +10,4 @@ frontend/dist/
 .venv/
 .claude/settings.local.json
 *.tsbuildinfo
+.streamlit/secrets.toml

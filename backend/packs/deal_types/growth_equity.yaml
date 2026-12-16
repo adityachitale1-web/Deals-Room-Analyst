@@ -1,0 +1,59 @@
+# Deal-type pack: growth equity (a minority investment in a growing company, usually new shares).
+#
+# Compared with a buyout the team cares less about leverage and add-backs and more about
+# growth quality, retention, burn and runway, and the investor's protections. Nothing here
+# names a company, a file or a country. `{cur}` is the deal's currency.
+id: growth_equity
+name: Growth equity (minority)
+memo_title: Investment committee memo
+question: Should the fund lead this round at the pre-money valuation the company is asking?
+price_basis: pre-money valuation at a multiple of ARR
+
+checks: [F-REV-TREND, F-QOE-ADDBACKS, F-QOE-OVERRIDE, F-LEDGER-TIE, F-DEBT, F-WC, F-RUNWAY,
+         L-COC, L-UNCAPPED, L-MFN, L-EXCL, L-AUTORENEW, L-EXEC-COC, L-SPA,
+         C-CONC, C-COHORT, C-GROWTH, C-VALUATION, C-AM, C-PIPE, C-TOP-RENEW, C-COC-EXPOSURE]
+
+request_list:
+  - ["Audited or statutory accounts", "Financials", [audited_accounts]]
+  - ["Monthly management accounts", "Financials", [management_accounts]]
+  - ["General ledger or trial balance", "Financials", [general_ledger]]
+  - ["Customer list with revenue or ARR", "Commercial", [customer_list]]
+  - ["Customer cohort or retention data", "Commercial", [cohort]]
+  - ["Sales pipeline", "Commercial", [pipeline]]
+  - ["Investor presentation", "Commercial", [cim]]
+  - ["Signed contracts for the top 10 customers", "Legal", top10_contracts]
+  - ["Debt and financing agreements", "Legal", [debt_agreement, shareholder_loan]]
+  - ["Investment agreement (executed)", "Legal", executed_spa]
+  - ["Employment agreements for key executives", "HR", [employment_agreement]]
+  - ["Board minutes", "Corporate", [board_minutes]]
+  - ["Capitalisation table", "Corporate", [group_structure]]
+
+fact_keys:
+  top10_customer_share_pct: {label: "Top 10 customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  largest_customer_pct: {label: "Largest customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  adjusted_ebitda_m: {label: "Adjusted EBITDA", unit: "{cur} m", tol: [0.2, 0.02], severity: Medium}
+  max_top20_contraction_pct: {label: "Largest revenue decline of a top-20 customer", unit: "%", tol: [5, 0], severity: High}
+  runway_months: {label: "Cash runway (months)", unit: " months", tol: [2, 0], severity: High}
+  purchase_price_m: {label: "Pre-money valuation", unit: "{cur} m", tol: [0, 0], severity: Medium}
+
+claims:
+  numeric:
+    - {id: top10, in: [cim], meetings: "top 10 customers share revenue", key: top10_customer_share_pct, target: C-CONC,
+       pattern: "top (?:10|ten) customers? (?:account(?:s|ed)? for|represent(?:s|ed)?|make up|made up|contribute[sd]?|are|were) (?:only |about |around |approximately |c\\.\\s?)?([\\d.]+)\\s?%"}
+    - {id: largest, in: [cim], meetings: "largest customer share revenue biggest", key: largest_customer_pct, target: C-CONC,
+       pattern: "no (?:single )?customer (?:is |was |accounts for |represents |contributes )?(?:more than|above|over|exceeding|greater than) ([\\d.]+)\\s?%"}
+    - {id: runway, in: [cim], meetings: "runway cash burn months", key: runway_months, target: F-RUNWAY,
+       pattern: "runway (?:of|is|was|at)? ?(?:over |more than |about )?([\\d.]+) months"}
+    - {id: contraction, in: [cim], meetings: "customer churn reduced downgrade", key: max_top20_contraction_pct, target: C-COHORT,
+       pattern: "(?:no|none of (?:the|our)) (?:top[- ]?\\d+ )?customers? (?:has |have |had )?(?:reduced|cut|decreased|lowered|shrunk|shrank|downgraded)[^.%]{0,40}? (?:by )?more than ([\\d.]+)\\s?%"}
+  qualitative:
+    - id: no-key-person
+      in: [cim]
+      meetings: "account managers relationships dependence key person"
+      pattern: "no (?:dependence|reliance) on any (?:single|one)"
+      target: C-AM
+      message: "Management says there is no dependence on any single person, but one account manager handles {top_am_pct}% of revenue."
+
+missed_angles:
+  - [C-CONC, C-TOP-RENEW, "Concentration is high, but nobody checked whether the top 10 customers are actually under contract. Check their contract end dates."]
+  - [L-COC, C-COC-EXPOSURE, "Legal found change-of-control clauses. How much revenue do they put at risk? Query the knowledge graph for the customers behind them."]

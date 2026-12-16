@@ -24,19 +24,20 @@ from app.graphdb.store import get_graph
 from app.llm import ask_json, llm_available
 from app.memory.facts import record_fact
 from app.memory.store import get_memory
+from app.rules import deal
 from app.tools.sql import SQLError, schema_text
 from app.vdr.retrieval import tokenize
 
 GENERIC = {"is", "there", "any", "what", "the", "a", "an", "of", "in", "on", "to", "and", "or", "for", "how", "much",
            "does", "do", "we", "they", "it", "its", "are", "was", "be", "which", "who", "risk", "risks", "issue",
-           "issues", "company", "target", "najm", "main", "key", "about", "have", "has", "our", "their", "this"}
+           "issues", "company", "target", "main", "key", "about", "have", "has", "our", "their", "this"}
 
 FOCUS = {
     "financial": "historical income statement, balance sheet and cash flow, quality of earnings and add-backs, "
-                 "working capital, net debt and debt-like items (gratuity), UAE corporate tax and free zone status, "
-                 "related-party dealings; all arithmetic in deterministic tools with rules from the UAE rule pack",
+                 "working capital, net debt and debt-like items, corporate tax, related-party dealings and any "
+                 "jurisdiction-specific items from the loaded rule pack; all arithmetic in deterministic tools",
     "legal": "customer, supplier, lease, debt, employment and transaction agreements: change of control, indemnities, "
-             "exclusivity, most-favoured-customer, auto-renewal; trade licences, Emiratisation and other UAE regulatory compliance",
+             "exclusivity, most-favoured-customer, auto-renewal; licences and local regulatory compliance from the rule pack",
     "commercial": "the management deck's growth story against customer concentration, cohorts, pipeline, renewals, "
                   "churn signals and external market benchmarks",
 }
@@ -81,8 +82,9 @@ def _adhoc(owner: str, question: str) -> dict:
     b = belt()
     if llm_available():
         system = (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
-                  "SELECT over this data room schema that answers the task. Money columns ending _aed_m are AED millions; "
-                  "general_ledger.amount_aed_m is negative for costs. If the schema cannot answer it, return sql null.\n"
+                  "SELECT over this data room schema that answers the task. Prefer the std_* views (standard fields mapped "
+                  f"from the seller's files; money in {deal()['currency']} millions, std_ledger.amount negative for costs). "
+                  "If the schema cannot answer it, return sql null.\n"
                   f"Schema:\n{schema_text(b.role)}\n" 'Return {"sql": "..." or null, "why": "..."}')
         user = f"Task: {question}"
         for _ in range(2):

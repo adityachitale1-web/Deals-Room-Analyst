@@ -1,0 +1,88 @@
+# Deal-type pack: majority buyout (leveraged or unleveraged) of a private company.
+#
+# A deal-type pack says what the team looks for in this kind of deal: which checks run,
+# which seller claims the Red Team hunts for, which follow-ups the gap loop may add,
+# what the request list must contain, and how the memo frames the answer.
+# Nothing here names a company, a file or a country. `{cur}` is the deal's currency.
+id: buyout
+name: Majority buyout
+memo_title: Investment committee memo
+question: Should the fund buy control of this company at the price the seller is asking?
+price_basis: enterprise value at a multiple of adjusted EBITDA
+
+checks: [F-REV-TREND, F-QOE-ADDBACKS, F-QOE-OVERRIDE, F-LEDGER-TIE, F-DEBT, F-RELATED-PARTY, F-WC,
+         L-COC, L-UNCAPPED, L-MFN, L-EXCL, L-AUTORENEW, L-EXEC-COC, L-SPA,
+         C-CONC, C-COHORT, C-GROWTH, C-VALUATION, C-AM, C-PIPE, C-TOP-RENEW, C-COC-EXPOSURE]
+
+# Standard buy-side request list: [item, category, document types that satisfy it].
+# Two items have their own test: "top10_contracts" and "executed_spa".
+request_list:
+  - ["Audited financial statements", "Financials", [audited_accounts]]
+  - ["Monthly management accounts", "Financials", [management_accounts]]
+  - ["General ledger or trial balance", "Financials", [general_ledger]]
+  - ["Quality of earnings workbook", "Financials", [qoe_workbook]]
+  - ["Customer list with revenue", "Commercial", [customer_list]]
+  - ["Customer cohort or retention data", "Commercial", [cohort]]
+  - ["Sales pipeline", "Commercial", [pipeline]]
+  - ["Management presentation (CIM)", "Commercial", [cim]]
+  - ["Customer contracts register", "Legal", [contracts_register]]
+  - ["Signed contracts for the top 10 customers", "Legal", top10_contracts]
+  - ["Supplier agreements", "Legal", [supplier_contract]]
+  - ["Debt and financing agreements", "Legal", [debt_agreement, shareholder_loan]]
+  - ["Property leases", "Legal", [lease]]
+  - ["Share purchase agreement (executed)", "Legal", executed_spa]
+  - ["Employment agreements for key executives", "HR", [employment_agreement]]
+  - ["Employee roster", "HR", [employee_roster]]
+  - ["Board minutes", "Corporate", [board_minutes]]
+  - ["Litigation and claims summary", "Legal", [litigation_summary]]
+  - ["Insurance policies", "Legal", [insurance]]
+
+# Canonical facts: what the data room shows vs what the seller said. tol = [absolute, relative].
+fact_keys:
+  top10_customer_share_pct: {label: "Top 10 customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  largest_customer_pct: {label: "Largest customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  adjusted_ebitda_m: {label: "Adjusted EBITDA", unit: "{cur} m", tol: [1, 0.01], severity: High}
+  net_debt_m: {label: "Net debt incl. debt-like items", unit: "{cur} m", tol: [1, 0], severity: High}
+  max_top20_contraction_pct: {label: "Largest revenue decline of a top-20 customer", unit: "%", tol: [5, 0], severity: High}
+  purchase_price_m: {label: "Purchase price (enterprise value)", unit: "{cur} m", tol: [0, 0], severity: Medium}
+
+# The seller's claims the Red Team looks for. `in` = document types to read, `meetings` = a search over
+# meeting transcripts. Group 1 of `pattern` is the number. Patterns are written for any company.
+claims:
+  numeric:
+    - {id: top10, in: [cim], meetings: "top 10 customers share revenue", key: top10_customer_share_pct, target: C-CONC,
+       pattern: "top (?:10|ten) customers? (?:account(?:s|ed)? for|represent(?:s|ed)?|make up|made up|contribute[sd]?|are|were) (?:only |about |around |approximately |c\\.\\s?)?([\\d.]+)\\s?%"}
+    - {id: largest, in: [cim], meetings: "largest customer share revenue biggest", key: largest_customer_pct, target: C-CONC,
+       pattern: "no (?:single )?customer (?:is |was |accounts for |represents |contributes )?(?:more than|above|over|exceeding|greater than) ([\\d.]+)\\s?%"}
+    - {id: ebitda, in: [cim], meetings: "adjusted EBITDA add-backs", key: adjusted_ebitda_m, target: F-QOE-ADDBACKS,
+       pattern: "adjusted EBITDA (?:of|was|is|reached|at|came to|to) (?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
+    - {id: netdebt, in: [cim], meetings: "net debt borrowings", key: net_debt_m, target: F-DEBT,
+       pattern: "net debt (?:of|was|is|stood at|at) (?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
+    - {id: contraction, in: [cim], meetings: "customer volumes reduced churn", key: max_top20_contraction_pct, target: C-COHORT,
+       pattern: "(?:no|none of (?:the|our)) (?:top[- ]?\\d+ )?customers? (?:has |have |had )?(?:reduced|cut|decreased|lowered|shrunk|shrank)[^.%]{0,40}? (?:by )?more than ([\\d.]+)\\s?%"}
+  qualitative:
+    - id: arms-length
+      in: [cim]
+      meetings: "related party arrangements family arm's length"
+      pattern: "arm'?s[- ]length"
+      target: F-RELATED-PARTY
+      message: "The seller says related-party arrangements are at arm's length, but a property is leased from a related party at {cur} {lease_rent_m}m a year against a market rent of about {cur} {market_rent_m}m."
+      evidence: [lease, "related|chairman|shareholder|director|founder"]
+    - id: temporary-dip
+      in: [cim]
+      meetings: "customer decline temporary volumes dip"
+      pattern: "(?:dip|decline|drop|fall|reduction)[^.]{0,60}temporar|temporar[^.]{0,60}(?:dip|decline|drop|fall)"
+      target: C-COHORT
+      message: "Management describes the decline of {customer} as temporary, but its revenue fell {worst_drop_pct}% in the last year."
+    - id: no-key-person
+      in: [cim]
+      meetings: "account managers relationships dependence key person"
+      pattern: "no (?:dependence|reliance) on any (?:single|one)"
+      target: C-AM
+      message: "Management says there is no dependence on any single person, but one account manager handles {top_am_pct}% of revenue."
+
+# If finding A exists, the plan should also have covered B (the Red Team's gap loop).
+missed_angles:
+  - [C-CONC, C-TOP-RENEW, "Concentration is high, but nobody checked whether the top 10 customers are actually under contract. Check their contract end dates."]
+  - [L-COC, C-COC-EXPOSURE, "Legal found change-of-control clauses. How much revenue do they put at risk? Query the knowledge graph for the customers behind them."]
+

@@ -1,24 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, streamRun } from "./api";
 import { AgentFlow, type AgentState } from "./components/AgentFlow";
-import { ClaimsVsReality, CohortChange, Concentration, EbitdaBridge, PriceBridge, Renewals, RevenueMix, RiskHeatmap } from "./components/Charts";
+import { ClaimsVsReality, CohortChange, Concentration, EbitdaBridge, PriceBridge, Renewals, RevenueMix, RiskHeatmap, setCurrency } from "./components/Charts";
+import { DealMapPanel, NewDeal } from "./components/NewDeal";
 import { FindingDrawer, FindingsBoard } from "./components/Findings";
 import { GraphView } from "./components/GraphView";
 import { AuditTrail, DataRoom, Markdown, RulesPanel, SellerQA } from "./components/Panels";
 import { ScoreGauge } from "./components/ScoreGauge";
 import { TooltipProvider } from "./components/Tooltip";
 import { AGENTS, KIND_LABEL, ROLES } from "./meta";
-import type { AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
+import type { ActiveDeal, AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
 
-const DEAL = "najm";
-const TABS = ["Overview", "Live team", "Findings", "Seller Q&A", "UAE rules", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
+const TABS = ["Deals & upload", "Overview", "Live team", "Findings", "Seller Q&A", "Local rules", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
 type Tab = (typeof TABS)[number];
-const SUGGEST = [
-  "What are the main EBITDA adjustments and change-of-control risks?",
-  "Does the free zone entity still qualify for 0% corporate tax?",
-  "Is the end-of-service gratuity fully provided?",
-  "What did the CFO say about the Emiratisation contributions?",
-];
+const SUGGEST: Record<string, string[]> = {
+  uae: ["Does the free zone entity still qualify for 0% corporate tax?", "Is the end-of-service gratuity fully provided?"],
+  uk: ["Is the R&D tax credit claim at risk?", "Is corporation tax correctly forecast?"],
+  saas: ["What is net revenue retention, and does it match the deck?"],
+  any: ["What are the main EBITDA adjustments and change-of-control risks?", "Which customers can walk away on a change of control?"],
+};
 
 function describe(e: AgentEvent): string | null {
   switch (e.type) {
@@ -47,6 +47,8 @@ export default function App() {
   const [health, setHealth] = useState<Awaited<ReturnType<typeof api.health>> | null>(null);
   const [role, setRole] = useState("clean_team");
   const [tab, setTab] = useState<Tab>("Overview");
+  const [deal, setDeal] = useState<ActiveDeal | null>(null);
+  const DEAL = deal?.deal_id || "";
   const [agents, setAgents] = useState<Record<string, AgentState>>({});
   const [feed, setFeed] = useState<AgentEvent[]>([]);
   const [running, setRunning] = useState(false);
@@ -58,10 +60,18 @@ export default function App() {
   const timer = useRef<number | null>(null);
 
   const refresh = useCallback(() => {
+    if (!DEAL) return;
     api.snapshot(DEAL, role).then(setSnap).catch(() => {});
-    api.charts(DEAL).then(setCharts).catch(() => {});
+    api.charts(DEAL).then((c) => { setCurrency(c.currency); setCharts(c); }).catch(() => {});
     setVersion((v) => v + 1);
-  }, [role]);
+  }, [role, DEAL]);
+  const loadDeal = useCallback(() => {
+    setSnap(null); setCharts(null); setFeed([]); setAgents({}); setChat([]);
+    return api.deal().then(setDeal);
+  }, []);
+  useEffect(() => { loadDeal(); }, [loadDeal]);
+  const suggestions = [...(SUGGEST[deal?.jurisdiction || ""] || []), ...(SUGGEST[deal?.sector || ""] || []), ...SUGGEST.any].slice(0, 4);
+  const claim = (k: string) => charts?.claims_vs_reality?.find((c) => c.key === k)?.claimed ?? null;
   const soon = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(refresh, 350);
@@ -128,7 +138,7 @@ export default function App() {
       <div className="app">
         <header className="topbar">
           <div className="brand"><div className="brand-mark">DR</div>Deal Room Analyst</div>
-          <div className="deal-pill"><b>{snap?.deal.name}</b> · {snap?.deal.target}</div>
+          <div className="deal-pill"><b>{deal?.name}</b> · {deal?.target.name} · {[deal?.pack_names.deal_type, deal?.pack_names.jurisdiction, deal?.pack_names.sector].filter(Boolean).join(" · ")}</div>
           <div className="spacer" />
           <span className="mode" title={health?.graph.neo4j_error || ""}>Graph: {health?.graph.backend === "neo4j" ? "Neo4j" : "local"}</span>
           <span className="mode">{health?.llm ? `LLM: ${health.model}` : "Offline mode (no LLM key)"}</span>
@@ -146,12 +156,19 @@ export default function App() {
             <div className="kpi"><div className="v">{verified.length}</div><div className="l">Findings past the guardrails</div><div className="d">{highs} high severity</div></div>
             <div className="kpi"><div className="v">{charts?.claims_vs_reality?.length ?? 0}</div><div className="l">Seller claims contradicted</div><div className="d">numbers that do not match the data room</div></div>
             <div className="kpi"><div className="v">{(snap?.triage?.missing as string[] | undefined)?.length ?? "–"}</div><div className="l">Request-list gaps</div><div className="d">not found in VDR</div></div>
-            <div className="kpi"><div className="v">{charts?.price_bridge ? `AED ${Math.round(charts.price_bridge.gap)}m` : "–"}</div><div className="l">Value gap vs SPA offer</div><div className="d">{charts?.price_bridge ? `at ${charts.price_bridge.implied_multiple}x on diligence EBITDA` : "Run the review"}</div></div>
+            <div className="kpi"><div className="v">{charts?.price_bridge ? `${charts.currency} ${Math.round(charts.price_bridge.gap)}m` : "–"}</div><div className="l">Value gap vs latest offer</div><div className="d">{charts?.price_bridge ? `at ${charts.price_bridge.implied_multiple}x on diligence ${charts.price_bridge.basis || "EBITDA"}` : "Run the review"}</div></div>
           </div>
 
           <nav className="tabs">
-            {TABS.map((t) => <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{t}</button>)}
+            {TABS.map((t) => <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{t === "Local rules" ? `${deal?.pack_names.jurisdiction || "Local"} rules` : t}</button>)}
           </nav>
+
+          {tab === "Deals & upload" && (
+            <>
+              <NewDeal busy={running} onOpened={() => loadDeal().then(() => setTab("Overview"))} />
+              <DealMapPanel version={version} />
+            </>
+          )}
 
           {tab === "Overview" && (
             <>
@@ -162,17 +179,17 @@ export default function App() {
               {charts && (
                 <>
                   <div className="grid-2">
-                    <EbitdaBridge b={charts.ebitda_bridge} />
+                    {charts.ebitda_bridge ? <EbitdaBridge b={charts.ebitda_bridge} /> : <div className="card"><h3>EBITDA bridge</h3><div className="empty">No add-back schedule was found in this data room.</div></div>}
                     {charts.price_bridge ? <PriceBridge p={charts.price_bridge} /> : charts.heatmap && <RiskHeatmap h={charts.heatmap} />}
                   </div>
-                  {charts.price_bridge && charts.heatmap && <div className="grid-2"><RiskHeatmap h={charts.heatmap} /><RevenueMix data={charts.revenue} /></div>}
+                  {charts.price_bridge && charts.heatmap && <div className="grid-2"><RiskHeatmap h={charts.heatmap} />{charts.revenue && <RevenueMix data={charts.revenue} />}</div>}
                   <div className="grid-2">
-                    <Concentration data={charts.concentration} />
-                    <CohortChange data={charts.cohort} />
+                    {charts.concentration.length > 1 && <Concentration data={charts.concentration} claim={claim("top10_customer_share_pct")} year={charts.years.current} />}
+                    {charts.cohort.length > 0 && <CohortChange data={charts.cohort} years={charts.years} limit={claim("max_top20_contraction_pct")} />}
                   </div>
                   <div className="grid-2">
-                    {!(charts.price_bridge && charts.heatmap) && <RevenueMix data={charts.revenue} />}
-                    <Renewals data={charts.renewals} />
+                    {!(charts.price_bridge && charts.heatmap) && charts.revenue && <RevenueMix data={charts.revenue} />}
+                    {charts.renewals.length > 0 && <Renewals data={charts.renewals} />}
                   </div>
                 </>
               )}
@@ -197,7 +214,7 @@ export default function App() {
 
           {tab === "Findings" && snap && <FindingsBoard findings={findings} debates={snap.debates} fresh={fresh} onOpen={setOpen} />}
           {tab === "Seller Q&A" && <SellerQA deal={DEAL} version={version} busy={running} onLoadRound={() => seller()} onSend={(a) => seller(a)} onOpenFinding={openById} />}
-          {tab === "UAE rules" && <RulesPanel findings={verified} onOpen={setOpen} />}
+          {tab === "Local rules" && <RulesPanel findings={verified} onOpen={setOpen} />}
           {tab === "Knowledge graph" && <GraphView deal={DEAL} version={version} />}
           {tab === "Data room" && <DataRoom role={role} triage={snap?.triage ?? null} />}
           {tab === "Memo" && (
@@ -224,10 +241,10 @@ export default function App() {
           )}
           <div className="askrow">
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask(q)}
-              placeholder="Ask the Deal Lead, e.g. “Is the end-of-service gratuity fully provided?”" />
+              placeholder={`Ask the Deal Lead, e.g. “${suggestions[0] || ""}”`} />
             <button className="btn primary" onClick={() => ask(q)}>Ask</button>
           </div>
-          <div className="suggest">{SUGGEST.map((s) => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>
+          <div className="suggest">{suggestions.map((s) => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>
         </div>
 
         {open && snap && <FindingDrawer f={open} debates={snap.debates} role={role} onClose={() => setOpen(null)} />}

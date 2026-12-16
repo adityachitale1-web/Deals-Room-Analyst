@@ -1,0 +1,24 @@
+# Sector pack: software as a service. Adds retention and ARR checks and the claims
+# software sellers make about them.
+id: saas
+name: Software (SaaS)
+checks: [C-NRR]
+
+request_list:
+  - ["ARR by customer, monthly, for 24 months", "Commercial", [customer_list, cohort]]
+  - ["Customer subscription agreements", "Legal", [customer_contract]]
+
+fact_keys:
+  arr_m: {label: "Annual recurring revenue", unit: "{cur} m", tol: [0.2, 0.02], severity: High}
+  nrr_pct: {label: "Net revenue retention", unit: "%", tol: [3, 0], severity: High}
+
+claims:
+  numeric:
+    - {id: arr, in: [cim], meetings: "ARR annual recurring revenue", key: arr_m, target: F-REV-TREND,
+       pattern: "(?:ARR|annual recurring revenue) (?:of|is|was|reached|stands at|at) (?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
+    - {id: nrr, in: [cim], meetings: "net revenue retention NRR", key: nrr_pct, target: C-NRR,
+       pattern: "net (?:revenue|dollar) retention (?:\\(NRR\\) )?(?:of|is|was|at|above|reached) ([\\d.]+)\\s?%"}
+  qualitative: []
+
+missed_angles:
+  - [C-NRR, C-COHORT, "Retention is below what the deck says. Which customers are shrinking? Check the cohort by customer."]

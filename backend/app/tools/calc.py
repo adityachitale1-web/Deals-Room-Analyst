@@ -99,8 +99,28 @@ def product(a: float, b: float) -> dict:
     return {"name": "product", "formula": "a × b", "inputs": {"a": a, "b": b}, "result": _r(a * b, 3)}
 
 
+def runway(cash: float, monthly_burn: float) -> dict:
+    """Months of cash left at the current net burn (burn as a positive number)."""
+    v = _r(cash / monthly_burn, 1) if monthly_burn > 0 else None
+    return {"name": "runway", "formula": "cash / average monthly net burn", "inputs": {"cash": cash, "monthly_burn": monthly_burn},
+            "result": v}
+
+
+def banded_tax(profit: float, main_rate_pct: float, small_rate_pct: float | None = None, lower: float | None = None,
+               upper: float | None = None, relief_fraction: float | None = None) -> dict:
+    """Profits tax with a small-profits rate and marginal relief between two limits (all amounts in the same unit)."""
+    if small_rate_pct is not None and lower is not None and profit <= lower:
+        tax, how = profit * small_rate_pct / 100, "small profits rate"
+    elif upper is not None and relief_fraction is not None and lower is not None and profit < upper:
+        tax, how = profit * main_rate_pct / 100 - relief_fraction * (upper - profit), "main rate less marginal relief"
+    else:
+        tax, how = profit * main_rate_pct / 100, "main rate"
+    return {"name": "banded_tax", "formula": f"profit × rate ({how})",
+            "inputs": {"profit": profit, "main_rate_pct": main_rate_pct}, "result": _r(max(tax, 0), 3)}
+
+
 FUNCTIONS = {f.__name__: f for f in (pct, change_pct, cagr, margin, multiple, bridge, total, nrr, gratuity,
-                                     corporate_tax, de_minimis, quota_shortfall, product)}
+                                     corporate_tax, de_minimis, quota_shortfall, product, runway, banded_tax)}
 
 
 def calc(name: str, **kwargs: Any) -> dict:

@@ -1,12 +1,19 @@
-"""Jurisdiction rule packs and the deal profile.
+"""The deal profile and the packs that configure the engine for it.
 
-`rules()` returns the rule pack for the deal's jurisdiction (backend/rulepacks/<id>.yaml):
-tax rates, labour-law formulas, quotas and licence rules. Agents cite a rule by its id
-(for example UAE-EOSB) and pass its parameters to the deterministic calculator, so
-no rate or formula is ever typed into an agent.
+Nothing in the agents names a company, a file, a country or a deal type. Each deal is:
 
-`deal()` returns the deal profile (data/deal.yaml): who is buying whom, the currency,
-and the seller's claims the Red Team tests.
+- a **profile** (`deal.yaml` in the deal's folder): who is buying what, the currency, the
+  as-of date, and three choices: `deal_type`, `jurisdiction` and (optionally) `sector`;
+- a **deal-type pack** (`packs/deal_types/<id>.yaml`): which checks run, the seller claims
+  to hunt for, the request list, the follow-up angles and how the memo frames the answer;
+- a **jurisdiction pack** (`packs/jurisdictions/<id>.yaml`): local rules with their public
+  sources (tax rates, labour-law formulas, quotas, licences), plus the checks and claims
+  that only make sense there;
+- an optional **sector pack** (`packs/sectors/<id>.yaml`): extra claims and checks for an
+  industry (for example SaaS retention metrics).
+
+`deal()` returns the profile merged with its packs, so callers read one dictionary.
+Adding a country, deal type or sector is a new YAML file, not new code.
 """
 from __future__ import annotations
 
@@ -17,24 +24,90 @@ import yaml
 
 from app.config import get_settings
 
-PACKS = Path(__file__).resolve().parents[1] / "rulepacks"
+PACKS = Path(__file__).resolve().parents[1] / "packs"
+LIST_KEYS = ("checks", "request_list", "missed_angles")
 
 
-@lru_cache(maxsize=1)
+def available_packs() -> dict[str, list[dict]]:
+    """Every pack on disk, for the new-deal form."""
+    out: dict[str, list[dict]] = {}
+    for kind in ("deal_types", "jurisdictions", "sectors"):
+        out[kind] = []
+        for p in sorted((PACKS / kind).glob("*.yaml")):
+            d = yaml.safe_load(p.read_text()) or {}
+            out[kind].append({"id": d.get("id", p.stem), "name": d.get("name", p.stem),
+                              "summary": d.get("question") or d.get("summary") or ""})
+    return out
+
+
+def _pack(kind: str, pid: str | None) -> dict:
+    if not pid:
+        return {}
+    p = PACKS / kind / f"{pid}.yaml"
+    return yaml.safe_load(p.read_text()) or {} if p.exists() else {}
+
+
+def _sub(obj, cur: str):
+    if isinstance(obj, str):
+        return obj.replace("{cur}", cur)
+    if isinstance(obj, list):
+        return [_sub(x, cur) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _sub(v, cur) for k, v in obj.items()}
+    return obj
+
+
+@lru_cache(maxsize=8)
+def _merged(deal_yaml: str, mtime: float) -> dict:
+    prof = yaml.safe_load(Path(deal_yaml).read_text()) or {}
+    prof.setdefault("deal_type", "buyout")
+    prof.setdefault("jurisdiction", "generic")
+    prof.setdefault("currency", "USD")
+    tgt = prof.get("target") or {}
+    if isinstance(tgt, str):
+        tgt = {"name": tgt}
+    tgt.setdefault("name", prof.get("name", "Target"))
+    tgt.setdefault("short", tgt["name"].split()[0])
+    tgt.setdefault("description", "")
+    prof["target"] = tgt
+    prof.setdefault("buyer", "the investor")
+    prof.setdefault("name", f"Project {tgt['short']}")
+    prof.setdefault("mandate", f"Assess an investment in {tgt['name']}.")
+    packs = [_pack("deal_types", prof["deal_type"]), _pack("jurisdictions", prof["jurisdiction"]),
+             _pack("sectors", prof.get("sector"))]
+    out = dict(prof)
+    for k in LIST_KEYS:
+        out[k] = [x for pk in packs for x in (pk.get(k) or [])] + list(prof.get(k) or [])
+    out["fact_keys"] = {k: v for pk in packs for k, v in (pk.get("fact_keys") or {}).items()} | (prof.get("fact_keys") or {})
+    out["claims"] = {kind: [c for pk in packs for c in ((pk.get("claims") or {}).get(kind) or [])]
+                     + list(((prof.get("claims") or {}).get(kind)) or []) for kind in ("numeric", "qualitative")}
+    out["checks"] = list(dict.fromkeys(out["checks"]))
+    out["pack_names"] = {"deal_type": packs[0].get("name", prof["deal_type"]),
+                         "jurisdiction": packs[1].get("name", prof["jurisdiction"]),
+                         "sector": packs[2].get("name") if packs[2] else None}
+    out["deal_type_pack"] = {k: v for k, v in packs[0].items() if k not in LIST_KEYS + ("fact_keys", "claims")}
+    return _sub(out, prof["currency"])
+
+
 def deal() -> dict:
-    return yaml.safe_load((get_settings().data_dir / "deal.yaml").read_text())
+    p = get_settings().deal_dir / "deal.yaml"
+    return _merged(str(p), p.stat().st_mtime if p.exists() else 0.0)
 
 
-@lru_cache(maxsize=4)
 def rules(pack: str | None = None) -> dict:
-    return yaml.safe_load((PACKS / f"{pack or deal()['jurisdiction']}.yaml").read_text())
+    d = _pack("jurisdictions", pack or deal()["jurisdiction"])
+    return d or {"id": "generic", "name": "No local rule pack", "checked_on": "", "currency": deal()["currency"]}
+
+
+def has_rule(section: str) -> bool:
+    return isinstance(rules().get(section), dict)
 
 
 def rule_ref(section: str) -> dict:
     """Evidence item that cites a rule in the pack, shown next to the numbers it drives."""
     r = rules()[section]
     return {"type": "rule", "rule_id": r["id"], "title": r["title"], "pack": rules()["name"],
-            "checked_on": rules()["checked_on"], "links": r.get("sources", []),
+            "checked_on": rules().get("checked_on"), "links": r.get("sources", []),
             "params": {k: v for k, v in r.items() if k not in ("id", "title", "sources")}}
 
 
@@ -43,5 +116,18 @@ def company() -> str:
 
 
 def money(v: float, nd: int = 1) -> str:
-    """'AED 64.0m' style for amounts in millions."""
+    """'AED 64.0m' style for amounts in millions of the deal currency."""
     return f"{deal()['currency']} {v:,.{nd}f}m"
+
+
+def reload() -> None:
+    """Forget cached deal state after switching the active deal."""
+    from app.tools import sql
+
+    _merged.cache_clear()
+    sql.table_sources.cache_clear()
+    try:
+        from app.vdr import retrieval
+        retrieval.reset()
+    except Exception:  # noqa: BLE001
+        pass

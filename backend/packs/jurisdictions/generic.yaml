@@ -1,0 +1,6 @@
+# Generic pack: no country-specific rules. The deal-type and sector checks still run;
+# anything that needs a local rule (tax rate, labour law, licensing) is simply not assessed.
+id: generic
+name: No country rules (generic)
+checked_on: ""
+checks: []

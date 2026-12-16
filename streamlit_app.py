@@ -1,0 +1,387 @@
+"""Deal Room Analyst on Streamlit.
+
+The same Python engine as the React app (six agents, two graphs in Neo4j or local, guardrails),
+called directly instead of through the API. Upload any data room, pick the deal type, country and
+sector, and the team analyses it.
+
+    streamlit run streamlit_app.py
+
+On Streamlit Community Cloud, put the keys in the app's Secrets (see .streamlit/secrets.toml.example):
+OPENAI_API_KEY (optional; without it the agents run offline), NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "backend"))
+
+# Secrets become environment variables before the engine reads its settings.
+try:
+    for k in ("OPENAI_API_KEY", "OPENAI_MODEL_NAME", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE"):
+        if k in st.secrets and not os.environ.get(k):
+            os.environ[k] = str(st.secrets[k])
+except Exception:  # noqa: BLE001  (no secrets file locally)
+    pass
+os.environ.setdefault("STEP_DELAY_S", "0")
+os.chdir(ROOT / "backend")  # the engine reads backend/.env when present (local runs)
+
+import altair as alt  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from app import workspace  # noqa: E402
+from app.agents.trace import AGENT_NAMES  # noqa: E402
+from app.charts import chart_data  # noqa: E402
+from app.graphdb.store import get_graph  # noqa: E402
+from app.llm import llm_available  # noqa: E402
+from app.memory.store import get_memory  # noqa: E402
+from app.orchestration.runner import start_ask, start_run, start_seller_review  # noqa: E402
+from app.rules import available_packs, deal, rules  # noqa: E402
+from app.vdr.acl import ROLE_LABELS  # noqa: E402
+
+st.set_page_config(page_title="Deal Room Analyst", page_icon="📊", layout="wide")
+
+BLUE, ORANGE, GREEN, GOLD, GREY, RED = "#257de0", "#f47230", "#00b894", "#f2a600", "#8a8a8a", "#dc3c3d"
+SEV = {"High": "🔴", "Medium": "🟠", "Low": "⚪"}
+
+
+@st.cache_resource
+def _boot() -> str:
+    """Index the open deal once per server process."""
+    from app.agents.seller_qa import reset_uploads
+
+    workspace.activate(deal()["deal_id"])
+    reset_uploads()
+    return deal()["deal_id"]
+
+
+_boot()
+D = deal()
+DEAL = D["deal_id"]
+CUR = D["currency"]
+mem = get_memory()
+
+
+def _watch(run, label: str) -> None:
+    """Show a run's agent events live until it finishes."""
+    with st.status(label, expanded=True) as box:
+        seen = 0
+        while True:
+            for e in run.events[seen:]:
+                line = _describe(e)
+                if line:
+                    box.write(f"**{AGENT_NAMES.get(e.get('agent'), e.get('agent', ''))}**: {line}")
+            seen = len(run.events)
+            if run.done.is_set():
+                break
+            time.sleep(0.4)
+        box.update(label=f"{label}: done", state="complete", expanded=False)
+
+
+def _describe(e: dict) -> str | None:
+    t = e.get("type")
+    if t == "agent_status" and e.get("status") == "done":
+        return e.get("detail")
+    if t == "plan":
+        return f"Plan round {e.get('round')}: {e.get('rationale')}"
+    if t == "verdict":
+        return f"{'Passed' if e.get('action') == 'keep' else 'Withheld'}: {e['finding']['title']}"
+    if t == "discrepancy":
+        return f"Discrepancy logged: {e['discrepancy']['summary']}"
+    if t == "challenge":
+        return f"Challenge: {e['debate']['message']}"
+    if t == "permission_denied":
+        return f"🔒 {e.get('detail')}"
+    if t == "answer_reviewed":
+        return f"{e.get('outcome')}: {e.get('reason')}"
+    if t == "run_failed":
+        return f"Run failed: {e.get('error')}"
+    return None
+
+
+# ------------------------------------------------------------------ sidebar: deals and upload
+with st.sidebar:
+    st.title("Deal Room Analyst")
+    st.caption(f"Graph: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local'}** · "
+               f"{'LLM: on' if llm_available() else 'Offline mode (no LLM key)'}")
+    role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r])
+
+    st.subheader("Deals")
+    deals = workspace.list_deals()
+    ids = [d["deal_id"] for d in deals]
+    pick = st.selectbox("Open deal", ids, index=ids.index(DEAL) if DEAL in ids else 0,
+                        format_func=lambda i: next(f"{d['name']} ({d['deal_type']}, {d['jurisdiction']})" for d in deals if d["deal_id"] == i))
+    if pick != DEAL and st.button("Open this deal", type="primary"):
+        with st.spinner("Indexing the data room and mapping it…"):
+            workspace.activate(pick)
+        st.rerun()
+
+    st.subheader("New deal: upload a data room")
+    packs = available_packs()
+    with st.form("new_deal", clear_on_submit=False):
+        name = st.text_input("Deal name", placeholder="Project Falcon")
+        target = st.text_input("Target company", placeholder="Falcon Software Ltd")
+        buyer = st.text_input("Investor", placeholder="Your fund")
+        dtype = st.selectbox("Deal type", [p["id"] for p in packs["deal_types"]],
+                             format_func=lambda i: next(p["name"] for p in packs["deal_types"] if p["id"] == i))
+        juris = st.selectbox("Country rules", [p["id"] for p in packs["jurisdictions"]],
+                             format_func=lambda i: next(p["name"] for p in packs["jurisdictions"] if p["id"] == i))
+        c1, c2 = st.columns(2)
+        sector = c1.selectbox("Sector", [""] + [p["id"] for p in packs["sectors"]],
+                              format_func=lambda i: "General" if not i else next(p["name"] for p in packs["sectors"] if p["id"] == i))
+        cur = c2.selectbox("Currency", ["USD", "GBP", "EUR", "AED", "SAR", "INR", "SGD"])
+        as_of = st.date_input("Data as of")
+        files = st.file_uploader("Data room: documents, spreadsheets or one zip", accept_multiple_files=True,
+                                 type=["pdf", "docx", "xlsx", "csv", "zip"])
+        meetings = st.file_uploader("Meeting transcripts (optional)", accept_multiple_files=True, type=["md", "txt"])
+        go = st.form_submit_button("Create deal and map the room", type="primary")
+    if go:
+        if not name or not files:
+            st.error("Give the deal a name and add at least one file.")
+        else:
+            with st.spinner("The Librarian is filing and mapping the documents…"):
+                r = workspace.create_deal({"name": name, "target": target or name, "buyer": buyer, "deal_type": dtype,
+                                           "jurisdiction": juris, "sector": sector, "currency": cur, "as_of": str(as_of)},
+                                          [(f.name, f.getvalue()) for f in files], [(f.name, f.getvalue()) for f in meetings or []])
+            st.success(f"Created {r['deal_id']} with {len(r['files'])} documents.")
+            st.rerun()
+
+
+# ------------------------------------------------------------------ header
+memo = mem.memo(DEAL)
+findings = [f for f in mem.findings(DEAL) if not memo or f["run_id"] == memo["run_id"]]
+verified = [f for f in findings if f["status"] == "verified"]
+st.markdown(f"### {D['name']} · {D['target']['name']}")
+st.caption(" · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR} · as of {D.get('as_of')}")
+
+top = st.columns([1, 1, 1, 1, 1.4])
+charts = chart_data(DEAL)
+px = charts.get("price_bridge")
+top[0].metric("Deal score", f"{memo['score']}/100" if memo else "–")
+top[0].caption(memo["recommendation"] if memo else "Not run yet")
+top[1].metric("Findings past the guardrails", len(verified))
+top[1].caption(f"{sum(1 for f in verified if f['severity'] == 'High')} high severity")
+top[2].metric("Seller claims contradicted", len(charts.get("claims_vs_reality") or []))
+top[3].metric("Value gap vs latest offer", f"{CUR} {round(px['gap'])}m" if px else "–")
+with top[4]:
+    if st.button("Run full review" if not memo else "Re-run full review", type="primary", width="stretch"):
+        _watch(start_run(DEAL, role=role), "The team is working")
+        st.rerun()
+
+tabs = st.tabs(["Overview", "Findings", "Ask the Deal Lead", "Seller Q&A", f"{D['pack_names']['jurisdiction']} rules",
+                "Graphs", "Data room", "Memo", "Audit trail"])
+
+
+# ------------------------------------------------------------------ overview charts
+def _bar_axis():
+    return alt.Axis(labelAngle=-35, labelLimit=140, title=None)
+
+
+with tabs[0]:
+    if not memo:
+        st.info("Press **Run full review** to have the team analyse this data room.")
+    cvr = charts.get("claims_vs_reality") or []
+    if cvr:
+        st.markdown("**Seller's claims vs the data room**")
+        st.dataframe(pd.DataFrame([{"Metric": c["label"], "Seller claimed": c["claimed"], "Claimed by": c["claimed_by"],
+                                    "Data room": c["actual"], "Source": c["actual_from"], "Unit": c["unit"]} for c in cvr]),
+                     hide_index=True, width="stretch")
+    a, b = st.columns(2)
+    br = charts.get("ebitda_bridge")
+    if br:
+        rows, run = [], 0.0
+        for s in br["steps"]:
+            if s["kind"] == "start":
+                rows.append({"step": "Reported", "from": 0, "to": s["value"], "kind": "Total"}); run = s["value"]; continue
+            rows.append({"step": s["label"].split(" (")[0], "from": run, "to": run + s["value"],
+                         "kind": "Supported add-back" if s["supported"] else "Unsupported or recurring"}); run += s["value"]
+        rows.append({"step": "Management total", "from": 0, "to": br["formula_total"], "kind": "Total"})
+        if br.get("diligence_total") is not None:
+            rows.append({"step": "Diligence view", "from": 0, "to": br["diligence_total"], "kind": "Total"})
+        df = pd.DataFrame(rows).reset_index()
+        ch = alt.Chart(df).mark_bar(cornerRadius=3).encode(
+            x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=f"{CUR} m"), y2="to:Q",
+            color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Supported add-back", "Unsupported or recurring"],
+                                                       range=["#0e3d7e", BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
+            tooltip=["step", alt.Tooltip("from:Q", format=".2f"), alt.Tooltip("to:Q", format=".2f"), "kind"])
+        a.markdown(f"**EBITDA bridge ({CUR} m)**" + (f" · summary typed as {br['typed_summary']}" if br.get("typed_summary") else ""))
+        a.altair_chart(ch, width="stretch")
+    if px:
+        df = pd.DataFrame([{"item": "Latest offer", "value": px["price"]},
+                           {"item": "On diligence numbers", "value": px["value_on_diligence_ebitda"]}])
+        b.markdown(f"**Price implications ({CUR} m)** · {px['implied_multiple']}x the seller's {px.get('basis', 'EBITDA')}")
+        b.altair_chart(alt.Chart(df).mark_bar(cornerRadius=3).encode(
+            y=alt.Y("item:N", title=None, sort=None), x=alt.X("value:Q", title=f"{CUR} m"),
+            color=alt.Color("item:N", scale=alt.Scale(range=[ORANGE, BLUE]), legend=None),
+            tooltip=["item", alt.Tooltip("value:Q", format=".1f")]), width="stretch")
+    c, d = st.columns(2)
+    if len(charts.get("concentration") or []) > 1:
+        df = pd.DataFrame(charts["concentration"])
+        c.markdown("**Customer concentration: cumulative share of revenue**")
+        c.altair_chart(alt.Chart(df).mark_line(point=alt.OverlayMarkDef(size=60), color=BLUE, strokeWidth=2).encode(
+            x=alt.X("rank:O", title="Customer rank", axis=alt.Axis(labelAngle=0)), y=alt.Y("cumulative_pct:Q", title="%", scale=alt.Scale(domain=[0, 100])),
+            tooltip=["rank", "customer", "revenue", "cumulative_pct"]), width="stretch")
+    if charts.get("cohort"):
+        df = pd.DataFrame(charts["cohort"])
+        d.markdown("**Year-on-year change, largest customers that shrank (%)**")
+        d.altair_chart(alt.Chart(df).mark_bar(cornerRadius=3).encode(
+            y=alt.Y("customer:N", sort="x", title=None), x=alt.X("yoy_change_pct:Q", title="%"),
+            color=alt.condition("datum.yoy_change_pct < 0", alt.value(ORANGE), alt.value(BLUE)),
+            tooltip=["customer", "prior", "current", "yoy_change_pct"]), width="stretch")
+    e, f = st.columns(2)
+    rev = charts.get("revenue")
+    if rev:
+        df = pd.DataFrame(rev["rows"]).melt("month", var_name="channel", value_name="amount").fillna(0)
+        keys = [s["key"] for s in rev["series"]]
+        colors = [ORANGE if s["highlight"] else [BLUE, GREEN, GOLD, GREY][i % 4] for i, s in enumerate(rev["series"])]
+        e.markdown(f"**Monthly revenue by channel ({CUR} m)**")
+        e.altair_chart(alt.Chart(df).mark_bar().encode(
+            x=alt.X("month:N", title=None), y=alt.Y("sum(amount):Q", title=f"{CUR} m"),
+            color=alt.Color("channel:N", scale=alt.Scale(domain=keys, range=colors), legend=alt.Legend(orient="top", title=None)),
+            tooltip=["month", "channel", alt.Tooltip("amount:Q", format=".2f")]), width="stretch")
+    hm = charts.get("heatmap")
+    if hm and hm["categories"]:
+        df = pd.DataFrame(hm["cells"])
+        f.markdown("**Risk heatmap: verified risks by workstream and severity**")
+        base = alt.Chart(df).encode(x=alt.X("severity:N", sort=hm["severities"], title=None), y=alt.Y("category:N", title=None))
+        f.altair_chart(base.mark_rect(cornerRadius=3).encode(color=alt.Color("count:Q", scale=alt.Scale(scheme="blues"), legend=None),
+                                                             tooltip=["category", "severity", "count"])
+                       + base.mark_text().encode(text="count:Q"), width="stretch")
+
+# ------------------------------------------------------------------ findings
+with tabs[1]:
+    if not findings:
+        st.info("No findings yet.")
+    for sev in ("High", "Medium", "Low"):
+        for fd in [x for x in verified if x["severity"] == sev]:
+            with st.expander(f"{SEV[sev]} **{fd['title']}** · {fd['category']} · {fd['check_id']}"):
+                st.write(fd["claim"])
+                if fd.get("so_what"):
+                    st.caption(f"So what: {fd['so_what']}")
+                for ev in fd.get("evidence") or []:
+                    where = " · ".join(str(x) for x in (ev.get("file"), f"p.{ev['page']}" if ev.get("page") else None,
+                                                        f"{ev.get('sheet')}!{ev.get('range')}" if ev.get("sheet") else None) if x)
+                    if ev.get("type") == "calc":
+                        st.code(f"{ev.get('name')}: {ev.get('formula')} = {ev.get('result')}", language=None)
+                    elif ev.get("type") == "sql":
+                        st.code(ev.get("sql", ""), language="sql")
+                    elif ev.get("quote"):
+                        st.markdown(f"> {ev['quote']}  \n_{where}_")
+                    elif ev.get("note"):
+                        st.caption(f"{ev.get('note')} {where}")
+    withheld = [x for x in findings if x["status"] != "verified"]
+    if withheld:
+        st.caption(f"{len(withheld)} drafts were withheld by the Red Team or the guardrails.")
+
+# ------------------------------------------------------------------ ask
+with tabs[2]:
+    for t in [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-8:]:
+        with st.chat_message("user" if t["kind"] == "question" else "assistant"):
+            st.markdown(t["text"])
+    q = st.chat_input("Ask the Deal Lead, e.g. “What are the main EBITDA adjustments and change-of-control risks?”")
+    if q:
+        run = start_ask(DEAL, q, role=role)
+        _watch(run, "The team is on it")
+        ans = next((e for e in reversed(run.events) if e.get("type") == "answer"), None)
+        if ans and not any(t["kind"] == "answer" and t["text"] == ans["answer"] for t in mem.timeline(DEAL)):
+            st.chat_message("assistant").markdown(ans["answer"])
+        st.rerun()
+
+# ------------------------------------------------------------------ seller Q&A
+with tabs[3]:
+    qs = mem.questions(DEAL)
+    st.markdown(f"**{len(qs)} questions for the seller**, raised by the agents from gaps and discrepancies.")
+    if qs:
+        st.dataframe(pd.DataFrame([{"Priority": x["priority"], "Category": x["category"], "Question": x["question"],
+                                    "Status": x["status"], "Seller answer": x["answer"] or ""} for x in qs]),
+                     hide_index=True, width="stretch", height=320)
+        with st.form("answer"):
+            pickq = st.selectbox("Answer a question as the seller", [x["question_id"] for x in qs if x["status"] in ("open", "reopened")] or [""],
+                                 format_func=lambda i: next((x["question"][:120] for x in qs if x["question_id"] == i), "No open questions"))
+            text = st.text_area("Seller's answer")
+            if st.form_submit_button("Send to the Red Team") and pickq and text.strip():
+                _watch(start_seller_review(DEAL, [{"question_id": pickq, "answer": text.strip()}], sender="Seller (typed)", role=role),
+                       "The Red Team is checking the answer")
+                st.rerun()
+        if (Path(workspace.get_settings().seller_responses_dir) / "round_1.yaml").exists() and st.button("Load the sample seller answers"):
+            from app.agents.seller_qa import load_round
+
+            r = load_round()
+            _watch(start_seller_review(DEAL, r["answers"], sender=r.get("from", "Seller"), date=r.get("date"), role=role),
+                   "The Red Team is checking the seller's answers")
+            st.rerun()
+
+# ------------------------------------------------------------------ rules
+with tabs[4]:
+    r = rules()
+    st.markdown(f"**{r['name']}** rule pack" + (f", checked {r['checked_on']}" if r.get("checked_on") else ""))
+    st.caption("The agents read local rules from this pack instead of the model's memory, and cite them in each finding.")
+    for k, v in r.items():
+        if isinstance(v, dict) and v.get("id"):
+            with st.expander(f"{v['id']}: {v.get('title', k)}"):
+                st.json({x: y for x, y in v.items() if x not in ("id", "title")})
+
+# ------------------------------------------------------------------ graphs
+with tabs[5]:
+    import networkx as nx
+
+    kind = st.radio("Graph", ["knowledge", "context"], horizontal=True,
+                    format_func=lambda k: "Knowledge graph (what is true about the target)" if k == "knowledge" else "Context graph (how the team reached its conclusions)")
+    g = get_graph().subgraph(DEAL, kind, 400)
+    st.caption(f"{len(g['nodes'])} nodes, {len(g['edges'])} links · stored in {'Neo4j' if g['backend'] == 'neo4j' else 'the local graph'}")
+    if g["nodes"]:
+        G = nx.Graph()
+        G.add_nodes_from(n["id"] for n in g["nodes"])
+        G.add_edges_from((e["source"], e["target"]) for e in g["edges"])
+        pos = nx.spring_layout(G, seed=3, k=0.6 / max(1, len(G) ** 0.5))
+        nodes = pd.DataFrame([{"id": n["id"], "x": pos[n["id"]][0], "y": pos[n["id"]][1], "type": n["label"], "name": str(n["name"])[:60]}
+                              for n in g["nodes"]])
+        edges = pd.DataFrame([{"x": pos[e["source"]][0], "y": pos[e["source"]][1], "x2": pos[e["target"]][0], "y2": pos[e["target"]][1],
+                               "rel": e["rel"]} for e in g["edges"]])
+        ax = alt.Axis(labels=False, ticks=False, grid=False, title=None, domain=False)
+        chart = (alt.Chart(edges).mark_rule(color="#d0d4da", strokeWidth=1).encode(x=alt.X("x:Q", axis=ax), y=alt.Y("y:Q", axis=ax), x2="x2", y2="y2")
+                 + alt.Chart(nodes).mark_circle(size=110, stroke="white", strokeWidth=1.5).encode(
+                     x="x:Q", y="y:Q", tooltip=["type", "name"],
+                     color=alt.Color("type:N", legend=alt.Legend(orient="right", title=None),
+                                     scale=alt.Scale(range=[BLUE, ORANGE, GREEN, GOLD, "#8a63d2", RED, "#191919", "#6aabf1", "#c2410c",
+                                                            "#14b8a6", GREY]))))
+        st.altair_chart(chart.properties(height=620).interactive(), width="stretch")
+    else:
+        st.info("Run the full review to build the graphs.")
+
+# ------------------------------------------------------------------ data room map
+with tabs[6]:
+    m = workspace.deal_map()
+    st.markdown(f"**How the Librarian read the room**: {len(m.get('documents', {}))} documents, "
+                f"{len(m.get('unclassified', []))} not recognised.")
+    st.dataframe(pd.DataFrame([{"Document": f, "Read as": (m.get("type_labels") or {}).get(t, t) if t else "unclassified",
+                                "Workstream": (m.get("type_categories") or {}).get(t, "")} for f, t in (m.get("documents") or {}).items()]),
+                 hide_index=True, width="stretch")
+    st.markdown("**Spreadsheet columns mapped to standard fields**")
+    for ds, v in (m.get("datasets") or {}).items():
+        st.caption(f"{(m.get('dataset_labels') or {}).get(ds, ds)} · from {v.get('file')}")
+        st.dataframe(pd.DataFrame([{"Standard field": k, "Seller's column": c["column"], "Year": c.get("year"), "To millions ×": c.get("scale")}
+                                   for k, c in v["columns"].items()]), hide_index=True, width="stretch")
+    if m.get("missing_datasets"):
+        st.caption("Not in this room: " + ", ".join((m.get("dataset_labels") or {}).get(x, x) for x in m["missing_datasets"]))
+
+# ------------------------------------------------------------------ memo and audit
+with tabs[7]:
+    if memo:
+        st.download_button("Download memo (.md)", memo["markdown"], file_name=f"{DEAL}_IC_memo.md")
+        st.markdown(memo["markdown"])
+    else:
+        st.info("Run the full review to draft the memo.")
+with tabs[8]:
+    a = mem.verify_audit(DEAL)
+    st.markdown(f"Hash chain **{'intact' if a.get('intact') else 'BROKEN'}** · {a.get('entries', 0)} entries")
+    log = mem.audit_log(DEAL, 300)
+    if log:
+        st.dataframe(pd.DataFrame([{"#": e.get("seq"), "Agent": AGENT_NAMES.get(e.get("agent"), e.get("agent")), "Action": e.get("action"),
+                                    "Documents read": ", ".join(d.get("file") or "" for d in e.get("docs_read") or [])[:120],
+                                    "Hash": (e.get("hash") or "")[:12]} for e in log]), hide_index=True, width="stretch")

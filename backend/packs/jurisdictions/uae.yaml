@@ -80,9 +80,50 @@ vat:
   standard_rate_pct: 5
 
 # Items a UAE buy-side request list adds to the standard one.
+# What the UAE adds to any deal type: checks, request-list items, facts and the seller's claims about them.
+checks: [F-GRATUITY, F-CT, L-EMIRATISATION, L-LICENCE]
+
 request_list:
-  - ["Trade licences for every group entity", "Legal", "Trade_Licence|Licence"]
-  - ["Corporate tax registration and tax position", "Tax", "Corporate_Tax"]
-  - ["Emiratisation records (MoHRE)", "HR", "Emiratisation|MOHRE"]
-  - ["End-of-service gratuity provision schedule", "HR", "Gratuity_Provision"]
-  - ["Related-party agreements", "Legal", "Related_Party|Shareholder_Loan|Al_Faris"]
+  - ["Trade licences for every group entity", "Legal", [licence, licence_register]]
+  - ["Corporate tax registration and tax position", "Tax", [tax_paper]]
+  - ["Emiratisation records (MoHRE)", "HR", [regulator_notice]]
+  - ["End-of-service gratuity provision schedule", "HR", [gratuity_schedule]]
+  - ["Related-party agreements", "Legal", [shareholder_loan]]
+
+fact_keys:
+  free_zone_non_qualifying_pct: {label: "Free zone entity's non-qualifying revenue share", unit: "%", tol: [1, 0], severity: High}
+  eosb_liability_m: {label: "End-of-service gratuity liability", unit: "{cur} m", tol: [0.5, 0.03], severity: High}
+  nationals_in_skilled_jobs: {label: "UAE nationals in skilled jobs", unit: "", tol: [0, 0], severity: High}
+
+claims:
+  numeric:
+    - {id: tax-nq, in: [tax_paper], key: free_zone_non_qualifying_pct, target: F-CT,
+       pattern: "non-qualifying (?:revenue|income) (?:is |was )?(?:estimated at |of |at )?([\\d.]+)\\s?%"}
+    - {id: eosb-provision, in: [audited_accounts], key: eosb_liability_m, target: F-GRATUITY,
+       pattern: "end[- ]of[- ]service (?:benefits?|gratuity)[^.]{0,40}? (?:of )?(?:[A-Z]{3} ?)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
+    - {id: eosb-meeting, meetings: "gratuity end of service provided", key: eosb_liability_m, target: F-GRATUITY,
+       pattern: "provided (?:at|for|in full at) (?:[A-Z]{3} ?)?([\\d.]+) ?(?:m\\b|mn\\b|million)"}
+    - {id: nationals, in: [cim], meetings: "Emiratis skilled roles nationals", key: nationals_in_skilled_jobs, target: L-EMIRATISATION,
+       pattern: "(\\d+) (?:Emiratis|UAE nationals|nationals) in skilled"}
+  qualitative:
+    - id: emiratisation-compliant
+      in: [cim]
+      meetings: "Emiratisation compliant targets"
+      pattern: "(?:fully )?compliant with (?:its |our |the )?(?:Emiratisation|nationalisation)"
+      target: L-EMIRATISATION
+      message: "The seller says the company is compliant with Emiratisation targets, but MoHRE charged contributions for {shortfall_prior} unfilled skilled positions last year, and on the current workforce this year's shortfall is {shortfall}."
+      evidence: [regulator_notice, "did not meet|shortfall|contributions? (?:of|have been)"]
+    - id: contributions-one-off
+      meetings: "Emiratisation contributions one-off"
+      pattern: "one[- ]off"
+      target: L-EMIRATISATION
+      message: "Management calls the Emiratisation contributions a one-off and adds them back to EBITDA, but they recur every year the quota is missed: about {cur} {contribution_m}m is due this year on today's workforce."
+    - id: licence-covers-all
+      meetings: "free zone licence mainland customers"
+      pattern: "covers all (?:of )?our customers|licen[cs]e covers (?:all|everything)"
+      target: L-LICENCE
+      message: "Management says the free zone licence covers all customers, but it bars trading with mainland customers except through a mainland distributor, and the free zone entity billed mainland customers {cur} {free_zone_mainland_m}m last year."
+      evidence: [licence, "shall not|not permitted|prohibited|except through"]
+
+missed_angles:
+  - [F-CT, L-LICENCE, "Tax found the free zone entity invoicing mainland customers directly. Does its licence even allow that? Check the licence conditions."]

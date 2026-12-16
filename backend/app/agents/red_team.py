@@ -19,7 +19,7 @@ import re
 from dataclasses import dataclass
 
 from app.agents.context import emit, pace
-from app.agents.toolbelt import ToolBelt, belt, ev_doc
+from app.agents.toolbelt import ToolBelt, belt
 from app.agents.trace import challenge_node
 from app.graphdb.store import get_graph
 from app.llm import ask_json, llm_available
@@ -29,41 +29,41 @@ from app.memory.store import get_memory
 from app.rules import company, deal
 
 AGENT = "red_team"
-WHO = {"Management_Presentation_CIM.pdf": "management deck (CIM)",
-       "Corporate_Tax_Position_Paper.pdf": "management's tax paper",
-       "Audited_Financial_Statements_FY2025.pdf": "audited accounts (management's provision)"}
+WHO = {"cim": "management deck (CIM)", "tax_paper": "management's tax paper", "qoe_workbook": "management (QoE workbook)",
+       "audited_accounts": "audited accounts (management's provision)", "management_accounts": "management accounts"}
 
 
 @dataclass
 class Claim:
     id: str
-    source: str                 # "doc" or "meeting"
-    where: str                  # file name, or a search query over meeting history
     pattern: str                # regex; group 1 is the number when there is one
+    doc_types: tuple = ()       # standard document types to read (the CIM, the tax paper, ...)
+    meetings: str | None = None  # search over meeting transcripts
     key: str | None = None      # fact key for numeric claims
     label: str = ""
     unit: str = ""
     value: float | None = None  # fixed value when the claim has no number ("zero debt")
     target: str = ""            # check_id of the finding this claim is about
     message: str = ""           # qualitative claims: the challenge, {metric} placeholders allowed
-    evidence: tuple[str, str] | None = None   # qualitative: (file, regex) of the contradicting record
+    evidence: tuple[str, str] | None = None   # qualitative: (document type, regex) of the contradicting record
 
 
 def _claims(kind: str) -> list[Claim]:
+    """The seller's claims to hunt for come from the deal's packs (deal type, jurisdiction, sector), not code."""
     out = []
     for c in deal()["claims"][kind]:
         spec = deal()["fact_keys"].get(c.get("key") or "", {})
-        out.append(Claim(id=c["id"], source=c["source"], where=c["where"], pattern=c["pattern"], key=c.get("key"),
-                         label=spec.get("label", ""), unit=spec.get("unit", ""), value=c.get("value"),
+        out.append(Claim(id=c["id"], pattern=c["pattern"], doc_types=tuple(c.get("in") or ()), meetings=c.get("meetings"),
+                         key=c.get("key"), label=spec.get("label", ""), unit=spec.get("unit", ""), value=c.get("value"),
                          target=c["target"], message=c.get("message", ""),
                          evidence=tuple(c["evidence"]) if c.get("evidence") else None))
     return out
 
 
-# The seller's claims and the Red Team's missed angles are deal data (data/deal.yaml), not code.
-NUMERIC: list[Claim] = _claims("numeric")
-QUALITATIVE: list[Claim] = _claims("qualitative")
-MISSED_ANGLES: list[tuple[str, str, str]] = [tuple(m) for m in deal()["missed_angles"]]
+def missed_angles() -> list[tuple[str, str, str]]:
+    on = set(deal().get("checks") or [])
+    return [tuple(m) for m in deal()["missed_angles"] if not on or m[1] in on]
+
 
 RANK = {"Low": 0, "Medium": 1, "High": 2}
 
@@ -74,26 +74,67 @@ def _finding_for(deal_id: str, check_id: str) -> dict | None:
 
 
 def _locate(deal_id: str, c: Claim) -> tuple[re.Match, dict] | None:
+    from app.agents.playbook import files_of
+
     rx = re.compile(c.pattern, re.I)
-    if c.source == "doc":
-        hit = belt().find(c.where, c.pattern)
-        if hit:
-            return rx.search(hit["quote"]), {**hit, "note": "Seller's claim"}
-        return None
-    for h in search_deal_history(deal_id, c.where, k=8):
-        m = rx.search(h["text"])
-        if m:
-            belt()._log("search_deal_history", {"query": c.where}, {"hit": h["speaker"]}, [])
-            return m, {"type": "meeting", "note": "Management statement", "meeting_no": h["meeting_no"],
-                       "meeting_title": h["meeting_title"], "speaker": h["speaker"], "quote": h["text"],
-                       "date": (h.get("meta") or {}).get("date")}
+    for t in c.doc_types:
+        for file in files_of(t):
+            hit = belt().find(file, c.pattern)
+            if hit:
+                return rx.search(hit["quote"]), {**hit, "note": "Seller's claim", "doc_type": t}
+    if c.meetings:
+        for h in search_deal_history(deal_id, c.meetings, k=8):
+            m = rx.search(h["text"])
+            if m:
+                belt()._log("search_deal_history", {"query": c.meetings}, {"hit": h["speaker"]}, [])
+                return m, {"type": "meeting", "note": "Management statement", "meeting_no": h["meeting_no"],
+                           "meeting_title": h["meeting_title"], "speaker": h["speaker"], "quote": h["text"],
+                           "date": (h.get("meta") or {}).get("date")}
     return None
 
 
 def _who(ev: dict) -> str:
+    from app.vdr.mapper import TYPE_LABEL
+
     if ev.get("type") == "meeting":
         return f"management (meeting {ev['meeting_no']}, {ev['speaker'].split(' (')[0]})"
-    return WHO.get(ev.get("file"), ev.get("file", "seller"))
+    t = ev.get("doc_type")
+    return WHO.get(t) or (TYPE_LABEL.get(t, "").lower() if t else "") or ev.get("file", "seller")
+
+
+def _number(m: re.Match) -> float:
+    g = next((x for x in m.groups() if x), "0")
+    return float(g.replace(",", ""))
+
+
+def _llm_claims(deal_id: str, run_id: str, have: set[str]) -> int:
+    """With a model available, read the CIM for claims the patterns missed. Every claim must quote the document
+    word for word, and the quote is checked against the text before it is recorded."""
+    from app.agents.playbook import files_of
+
+    keys = {k: v["label"] for k, v in deal()["fact_keys"].items() if k not in have}
+    files = files_of("cim")
+    if not keys or not files or not llm_available():
+        return 0
+    res = belt().search("revenue EBITDA customers growth debt claims highlights", k=12, doc_types=["cim"])
+    text = "\n".join(h["quote"] for h in res["results"])
+    out = ask_json("You extract the seller's quantitative claims from an information memorandum. Only use numbers stated "
+                   "in the text. Quote the sentence exactly.",
+                   json.dumps({"facts_wanted": keys, "text": text[:6000]}) +
+                   '\nReturn {"claims":[{"key":..., "value": <number>, "quote": <exact sentence>}]}')
+    n = 0
+    for c in (out or {}).get("claims", []):
+        if c.get("key") not in keys or c.get("value") is None or not c.get("quote"):
+            continue
+        hit = next((h for h in res["results"] if c["quote"][:60] in h["quote"]), None)
+        if not hit:
+            continue  # not verbatim in the document: discard
+        spec = deal()["fact_keys"][c["key"]]
+        record_fact(deal_id, run_id, key=c["key"], label=spec["label"], value=float(c["value"]), unit=spec["unit"], kind="claim",
+                    asserted_by="management deck (CIM)", agent=AGENT,
+                    source={k: hit.get(k) for k in ("type", "file", "path", "page", "bbox", "quote")}, finding_id=None)
+        n += 1
+    return n
 
 
 def extract_claims(deal_id: str, run_id: str) -> int:
@@ -101,18 +142,20 @@ def extract_claims(deal_id: str, run_id: str) -> int:
     if any(f["kind"] == "claim" and f["agent"] == AGENT for f in get_memory().facts(deal_id)):
         return 0  # already extracted for this deal; the fact store keeps comparing new data against them
     n = 0
-    for c in NUMERIC:
+    found: set[str] = set()
+    for c in _claims("numeric"):
         loc = _locate(deal_id, c)
         if not loc or not loc[0]:
             continue
         m, ev = loc
-        value = c.value if c.value is not None else float(m.group(1))
+        value = c.value if c.value is not None else _number(m)
+        found.add(c.key)
         f = _finding_for(deal_id, c.target)
         src = {k: ev.get(k) for k in ("type", "file", "path", "page", "bbox", "quote", "meeting_no", "speaker", "date") if ev.get(k) is not None}
         record_fact(deal_id, run_id, key=c.key, label=c.label, value=value, unit=c.unit, kind="claim",
                     asserted_by=_who(ev), agent=AGENT, source=src, finding_id=f["finding_id"] if f else None)
         n += 1
-    return n
+    return n + _llm_claims(deal_id, run_id, found)
 
 
 def _challenge(deal_id: str, run_id: str, round_no: int, f: dict, kind: str, message: str, evidence: list[dict],
@@ -136,7 +179,7 @@ def attach_discrepancies(deal_id: str, run_id: str, round_no: int) -> int:
     mem = get_memory()
     facts = {f["fact_id"]: f for f in mem.facts(deal_id)}
     challenged = {e.get("disc_id") for d in mem.debates(deal_id) for e in d["evidence"] if e.get("disc_id")}
-    target_for_key = {c.key: c.target for c in NUMERIC}
+    target_for_key = {c.key: c.target for c in _claims("numeric")}
     n = 0
     for disc in mem.discrepancies(deal_id):
         if disc["disc_id"] in challenged or disc["status"] != "open":
@@ -162,7 +205,7 @@ def test_qualitative(deal_id: str, run_id: str, round_no: int) -> int:
     mem = get_memory()
     done = {d["key"] for d in mem.discrepancies(deal_id)}
     n = 0
-    for c in QUALITATIVE:
+    for c in _claims("qualitative"):
         if f"qualitative:{c.id}" in done:
             continue
         f = _finding_for(deal_id, c.target)
@@ -172,13 +215,14 @@ def test_qualitative(deal_id: str, run_id: str, round_no: int) -> int:
         if not loc or not loc[0]:
             continue
         m, ev = loc
-        fmt = {k: v for k, v in (f["metric"] or {}).items()}
+        fmt = {"cur": deal()["currency"], "company": company(), **{k: v for k, v in (f["metric"] or {}).items()}}
         fmt["g1"] = m.group(1) if m.groups() else ""
         try:
             message = c.message.format(**fmt)
         except (KeyError, IndexError):
             continue
-        record = ev_doc(c.evidence[0], c.evidence[1], "What the record shows") if c.evidence else None
+        from app.agents.playbook import find_in
+        record = find_in(c.evidence[0], c.evidence[1], "What the record shows") if c.evidence else None
         disc = mem.add_discrepancy(deal_id, run_id, {"key": f"qualitative:{c.id}", "label": f["title"], "unit": "",
                                                      "severity": "High" if c.evidence else "Medium", "summary": message,
                                                      "finding_id": f["finding_id"]})
@@ -244,7 +288,7 @@ def review(deal_id: str, run_id: str, round_no: int, can_rework: bool) -> dict:
         # 3. Missed angles for the Deal Lead's gap loop.
         raised = {e.get("check_id") for d in mem.debates(deal_id) if d["run_id"] == run_id and d["kind"] == "missed_angle"
                   for e in d["evidence"]}
-        for trigger, follow, message in MISSED_ANGLES:
+        for trigger, follow, message in missed_angles():
             if trigger in by_check and follow not in by_check and follow not in raised:
                 t = by_check[trigger]
                 d = mem.add_debate(deal_id, run_id, round_no, AGENT, t["owner"], t["finding_id"], "missed_angle", message,

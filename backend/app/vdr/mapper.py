@@ -1,0 +1,341 @@
+"""Data Room Mapper: turns any seller's data room into one standard picture of the company.
+
+Checks never name a file, sheet or column. They ask for a document type
+("the CIM", "the audited accounts") or a standard dataset ("std_customers"
+with columns `customer`, `revenue_current`, ...). This module decides, for
+whatever was uploaded:
+
+1. the standard type of every document (from its file name, title and first
+   page; the LLM breaks ties when a key is set),
+2. which spreadsheet is which standard dataset, and which of its columns is
+   which standard field (header synonyms, units read from the header, the
+   latest two years found in the headers),
+3. and writes the result as read-only SQL views (`std_*`) next to the raw
+   tables, with the same access tags, plus `deal_map.json` in the work dir.
+
+A person can correct the mapping by placing `_deal_map.yaml` at the root of
+the data room (same shape as `deal_map.json`); anything it names wins.
+Whatever cannot be mapped is reported as a gap, never guessed.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+
+import yaml
+
+log = logging.getLogger(__name__)
+
+# ------------------------------------------------------------------ document types
+# Order matters: the first type whose pattern matches wins. Patterns are read against
+# "file name + title + first page" in lower case.
+DOC_TYPES: list[tuple[str, str, str, str]] = [
+    # (type, category, label, pattern)
+    ("employment_agreement", "HR", "Executive employment agreement", r"employment agreement|executive service agreement|employment contract"),
+    ("spa", "Legal", "Transaction agreement (SPA or investment agreement)", r"share purchase agreement|\bspa[_ v\d.-]|sale and purchase agreement|stock purchase agreement|investment agreement|share subscription agreement|subscription and shareholders"),
+    ("nda", "Legal", "Non-disclosure agreement", r"non-disclosure|\bnda\b|confidentiality agreement"),
+    ("shareholder_loan", "Legal", "Shareholder or related-party loan", r"shareholder loan|related[- ]party loan|loan from (the )?(chairman|founder|shareholder)"),
+    ("debt_agreement", "Legal", "Debt facility agreement", r"facility agreement|credit agreement|loan agreement|term loan|revolving credit"),
+    ("supplier_contract", "Legal", "Supplier contract", r"fleet lease|equipment lease|vehicle lease|lease of (vehicles|trucks|equipment)"),
+    ("lease", "Legal", "Property lease", r"\blease\b(?!.*fleet)|tenancy|leases? the (premises|property|warehouse)"),
+    ("licence", "Legal", "Trade or operating licence", r"trade licen[cs]e(?! register)|business licen[cs]e|free zone licen[cs]e|commercial registration|operating licen[cs]e|licensed activities"),
+    ("licence_register", "Legal", "Licence register", r"licen[cs]es? register"),
+    ("contracts_register", "Legal", "Contracts register", r"contracts? register|contract schedule|contract summary"),
+    ("customer_contract", "Legal", "Customer contract", r"\bmsa\b|master (services|supply) agreement|customer agreement|supply agreement|subscription agreement"),
+    ("supplier_contract", "Legal", "Supplier contract", r"supplier|vendor|maintenance agreement|fleet lease|services agreement|outsourcing"),
+    ("audited_accounts", "Financials", "Audited financial statements", r"audited|independent auditor|auditor'?s report|annual report and accounts"),
+    ("management_accounts", "Financials", "Management accounts", r"management accounts|monthly accounts|management report|flash report"),
+    ("qoe_workbook", "Financials", "Quality of earnings workbook", r"quality of earnings|\bqoe\b|ebitda bridge|ebitda adjustments"),
+    ("general_ledger", "Financials", "General ledger or trial balance", r"general ledger|nominal ledger|trial balance|\bgl\b|\bledger\b"),
+    ("cim", "Commercial", "Information memorandum or management presentation", r"information memorandum|\bcim\b|management presentation|investor presentation|teaser|pitch deck"),
+    ("cohort", "Commercial", "Customer cohort or retention data", r"cohort|retention|net revenue retention|\bnrr\b"),
+    ("pipeline", "Commercial", "Sales pipeline", r"pipeline|opportunit"),
+    ("market_benchmarks", "Commercial", "Market and peer benchmarks", r"benchmark|market data|comparables|peer"),
+    ("customer_list", "Commercial", "Customer list with revenue", r"customer|client"),
+    ("tax_paper", "Tax", "Tax position or filing", r"tax position|tax memo|tax opinion|tax return|corporat(e|ion) tax|\bvat\b|tax computation|r&d (tax )?(credit|claim)|\brdec\b"),
+    ("employee_roster", "HR", "Employee roster or census", r"roster|employee list|employee census|payroll|staff list"),
+    ("headcount_summary", "HR", "Headcount summary", r"headcount"),
+    ("regulator_notice", "HR", "Regulator notice or penalty", r"notice|penalt|ministry|regulator|inspection"),
+    ("board_minutes", "Corporate", "Board minutes", r"board minutes|minutes of (the )?(meeting of the )?board"),
+    ("litigation_summary", "Legal", "Litigation and claims summary", r"litigation|claims summary|disputes"),
+    ("insurance", "Legal", "Insurance policy or schedule", r"insurance|policy schedule"),
+    ("gratuity_schedule", "HR", "End-of-service or pension schedule", r"gratuity|end[- ]of[- ]service|pension scheme|actuarial"),
+    ("group_structure", "Corporate", "Group structure", r"group structure|legal structure|structure chart|org(anisation|anization)? chart|ownership structure|cap(italisation|italization)? table"),
+]
+TYPE_LABEL = {t: label for t, _, label, _ in reversed(DOC_TYPES)}
+TYPE_CATEGORY = {t: cat for t, cat, _, _ in reversed(DOC_TYPES)}
+SPREADSHEET_TYPES = {"general_ledger", "qoe_workbook", "customer_list", "cohort", "pipeline", "market_benchmarks",
+                     "employee_roster", "headcount_summary", "licence_register", "contracts_register"}
+
+# ------------------------------------------------------------------ standard datasets
+# For each dataset: the document type it comes from, and the standard fields with the header
+# patterns that map to them. `money: True` fields are converted to millions of the deal currency.
+DATASET_LABELS = {"customers": "Customer list", "cohort": "Customer cohorts", "ledger": "General ledger",
+                  "pipeline": "Sales pipeline", "benchmarks": "Market benchmarks", "roster": "Employee roster",
+                  "headcount": "Headcount summary", "licences": "Licence register", "contracts": "Contract register"}
+DATASETS: dict[str, dict] = {
+    "customers": {"from": ["customer_list"], "fields": {
+        "customer": {"p": r"^(customer|client|account)(_?name)?$|customer_name|client_name|account_name"},
+        "customer_id": {"p": r"customer_id|client_id|account_id|^id$"},
+        "segment": {"p": r"segment|industry|vertical|sector"},
+        "region": {"p": r"emirate|region|country|state|territory"},
+        "billing_entity": {"p": r"billing_entity|contracting_entity|billed_by|legal_entity|^entity$"},
+        "location": {"p": r"customer_location|location|onshore|mainland"},
+        "revenue": {"p": r"revenue|sales|turnover|(^|_)arr(_|$)|billings", "money": True, "by_year": True},
+        "account_manager": {"p": r"account_manager|relationship_manager|owner|(^|_)kam(_|$)|sales_rep|(^|_)csm(_|$)|customer_success"},
+        "contract_end": {"p": r"contract_end|end_date|expiry|renewal_date"},
+    }},
+    "cohort": {"from": ["cohort"], "fields": {
+        "customer": {"p": r"customer|client|account"},
+        "billing_entity": {"p": r"billing_entity|entity"},
+        "revenue": {"p": r"revenue|sales|(^|_)arr(_|$)|fy\d{2,4}|\b20\d\d\b", "money": True, "by_year": True},
+    }},
+    "ledger": {"from": ["general_ledger"], "fields": {
+        "period": {"p": r"month|period|date"},
+        "entity": {"p": r"entity|company"},
+        "category": {"p": r"^category$|account_type|line_item|fs_line|class"},
+        "subcategory": {"p": r"subcategory|sub_category|account(_name)?$|description|nominal"},
+        "location": {"p": r"customer_location|location|channel"},
+        "amount": {"p": r"amount|value|balance|net", "money": True},
+    }},
+    "pipeline": {"from": ["pipeline"], "fields": {
+        "opportunity": {"p": r"opportunity|deal_id|^id$"},
+        "segment": {"p": r"segment|industry"},
+        "stage": {"p": r"stage|status"},
+        "value": {"p": r"^(annual_)?value|amount|tcv|acv", "money": True},
+        "weighted_value": {"p": r"weighted", "money": True},
+    }},
+    "benchmarks": {"from": ["market_benchmarks"], "fields": {
+        "metric": {"p": r"metric|measure|item|kpi"},
+        "value": {"p": r"^value$|figure|amount"},
+        "unit": {"p": r"unit"},
+        "source": {"p": r"source"},
+    }},
+    "roster": {"from": ["employee_roster"], "fields": {
+        "employee": {"p": r"employee_id|staff_id|^id$"},
+        "name": {"p": r"^name$|employee_name|full_name"},
+        "department": {"p": r"department|function|team"},
+        "nationality": {"p": r"nationality|citizenship"},
+        "skill_level": {"p": r"skill_level|grade|band|level"},
+        "skilled": {"p": r"^skilled$|is_skilled"},
+        "join_date": {"p": r"join|start_date|hire_date|date_of_joining"},
+        "basic_salary_month": {"p": r"basic_salary|base_salary|basic_pay|monthly_basic"},
+    }},
+    "headcount": {"from": ["headcount_summary"], "fields": {
+        "department": {"p": r"department|function"},
+        "headcount": {"p": r"^headcount$|^employees$|total_staff"},
+        "skilled_jobs": {"p": r"^skilled_jobs|skilled_roles"},
+        "nationals_in_skilled_jobs": {"p": r"nationals_in_skilled|emiratis?_in_skilled|citizens_in_skilled"},
+        "nationals_total": {"p": r"nationals_total|emiratis?_total|citizens_total"},
+    }},
+    "licences": {"from": ["licence_register"], "fields": {
+        "entity": {"p": r"entity|company|licensee"},
+        "licence_type": {"p": r"licen[cs]e_type|type"},
+        "authority": {"p": r"authority|issuer|regulator"},
+        "activities": {"p": r"activit|scope"},
+        "mainland_permitted": {"p": r"mainland|onshore|domestic_trading"},
+        "expiry": {"p": r"expiry|expires|valid_until"},
+    }},
+    "contracts": {"from": ["contracts_register"], "fields": {
+        "customer": {"p": r"customer|counterparty|client"},
+        "entity": {"p": r"contracting_entity|entity"},
+        "contract_end": {"p": r"end_date|expiry|contract_end"},
+        "revenue": {"p": r"revenue|value|sales", "money": True, "by_year": True},
+        "coc_consent": {"p": r"change_of_control|coc"},
+        "signed_on_file": {"p": r"signed|on_file|executed"},
+        "pricing_basis": {"p": r"pricing|price_basis|mfn"},
+    }},
+}
+
+YEAR = re.compile(r"(?:fy|y)?[_ ]?(20\d\d|\d\d)(?!\d)", re.I)
+
+
+def _norm(h: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(h).lower()).strip("_")
+
+
+def _year_of(col: str) -> int | None:
+    m = re.search(r"(?:^|_)(?:fy|y)?(20\d\d)(?:_|$)", col) or re.search(r"(?:^|_)fy(\d\d)(?:_|$)", col)
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y + 2000 if y < 100 else y
+
+
+def _scale(col: str, values: list) -> float:
+    """Multiplier that turns a column into millions, read from its header (or its size when the header says nothing)."""
+    if re.search(r"(^|_)(m|mn|mm|million|millions|m_aed|aed_m|usd_m|gbp_m|eur_m)(_|$)", col):
+        return 1.0
+    if re.search(r"(^|_)(k|000s?|thousands?)(_|$)", col):
+        return 1e-3
+    if re.search(r"(^|_)(bn|billion)(_|$)", col):
+        return 1e3
+    nums = sorted(abs(float(v)) for v in values if isinstance(v, (int, float)))
+    raw_cur = re.search(r"(^|_)(gbp|usd|eur|aed|sar|inr|sgd)(_|$)", col)
+    if nums and (nums[len(nums) // 2] >= 1e5 or (raw_cur and nums[len(nums) // 2] >= 1e3)):  # raw currency units
+        return 1e-6
+    return 1.0
+
+
+def classify(file: str, title: str, head: str, kind: str, columns: list[str] | None = None) -> str | None:
+    text = f"{Path(file).stem.replace('_', ' ')} {title} {head[:1500]}".lower()
+    for t, _, _, pat in DOC_TYPES:
+        if kind == "xlsx" and t not in SPREADSHEET_TYPES:
+            continue
+        if kind != "xlsx" and t in SPREADSHEET_TYPES and t not in ("qoe_workbook",):
+            continue
+        # A spreadsheet is a customer list only if it has a customer column and a revenue column.
+        if t == "customer_list" and not (columns and any(re.search(r"customer|client|account", c) for c in columns)
+                                         and any(re.search(r"revenue|sales|arr|turnover", c) for c in columns)):
+            continue
+        if re.search(pat, text):
+            return t
+    return None
+
+
+def _llm_classify(file: str, title: str, head: str) -> str | None:
+    """Ask the model when the rules found nothing (only when an API key is set)."""
+    from app.llm import ask_json, llm_available
+
+    if not llm_available():
+        return None
+    try:
+        out = ask_json("You classify due-diligence data room documents. Answer JSON {\"type\": <one of the ids, or null>}.",
+                       f"Types: {', '.join(t for t, *_ in DOC_TYPES)}\nFile: {file}\nTitle: {title}\nStart: {head[:1200]}")
+        t = (out or {}).get("type")
+        return t if t in TYPE_LABEL else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def map_columns(dataset: str, df_cols: list[str], sample: dict[str, list]) -> dict:
+    """Standard field -> source column (and, for by-year money fields, the latest two years)."""
+    spec = DATASETS[dataset]["fields"]
+    used: set[str] = set()
+    out: dict[str, dict] = {}
+    for field, f in spec.items():
+        if f.get("by_year"):
+            cands = [(c, _year_of(c)) for c in df_cols if c not in used and (re.search(f["p"], c) or _year_of(c))
+                     and _year_of(c) and isinstance((sample.get(c) or [None])[0], (int, float))]
+            if not cands:
+                plain = next((c for c in df_cols if c not in used and re.search(f["p"], c)
+                              and isinstance((sample.get(c) or [None])[0], (int, float))), None)
+                if plain:
+                    used.add(plain)
+                    out[f"{field}_current"] = {"column": plain, "scale": _scale(plain, sample.get(plain, []))}
+                continue
+            cands.sort(key=lambda x: x[1])
+            cur, *_ = cands[-1:]
+            out[f"{field}_current"] = {"column": cur[0], "year": cur[1], "scale": _scale(cur[0], sample.get(cur[0], []))}
+            used.add(cur[0])
+            prior = [c for c in cands if c[1] < cur[1]]
+            if prior:
+                p = prior[-1]
+                out[f"{field}_prior"] = {"column": p[0], "year": p[1], "scale": _scale(p[0], sample.get(p[0], []))}
+                used.add(p[0])
+            continue
+        col = next((c for c in df_cols if c not in used and re.search(f["p"], c)), None)
+        if col:
+            used.add(col)
+            out[field] = {"column": col}
+            if f.get("money"):
+                out[field]["scale"] = _scale(col, sample.get(col, []))
+    return out
+
+
+def _view_sql(dataset: str, table: str, cols: dict) -> str:
+    parts = []
+    for field, m in cols.items():
+        expr = f'"{m["column"]}"'
+        if m.get("scale") not in (None, 1.0):
+            expr = f"({expr} * {m['scale']})"
+        parts.append(f"{expr} AS {field}")
+    return f'CREATE OR REPLACE VIEW std_{dataset} AS SELECT {", ".join(parts)} FROM "{table}"'
+
+
+def build_map(con, dataroom_root: Path, work_dir: Path, use_llm: bool = False) -> dict:
+    """Classify documents and build the `std_*` views inside an open (writable) VDR connection."""
+    override = {}
+    ov_path = dataroom_root / "_deal_map.yaml"
+    if ov_path.exists():
+        override = yaml.safe_load(ov_path.read_text()) or {}
+    docs = con.execute("""SELECT d.doc_id, d.file, d.title, d.kind, d.is_latest, d.duplicate_of,
+                                 COALESCE((SELECT string_agg(text, ' ') FROM (SELECT text FROM blocks b
+                                   WHERE b.doc_id=d.doc_id ORDER BY seq LIMIT 8)), '') AS head
+                          FROM documents d""").fetchall()
+    tables = {doc_id: t for t, doc_id in con.execute("SELECT table_name, doc_id FROM table_acl").fetchall()}
+    types: dict[str, str | None] = {}
+    for doc_id, file, title, kind, *_rest, head in docs:
+        cols = None
+        if doc_id in tables:
+            cols = [r[0] for r in con.execute(f'DESCRIBE "{tables[doc_id]}"').fetchall()]
+        t = (override.get("documents") or {}).get(file) or classify(file, title or "", head, kind, cols)
+        if t is None and use_llm:
+            t = _llm_classify(file, title or "", head)
+        types[doc_id] = t
+        con.execute("UPDATE documents SET doc_type=? WHERE doc_id=?", [t, doc_id])
+        if t:
+            con.execute("UPDATE documents SET category=? WHERE doc_id=? AND category='Other'", [TYPE_CATEGORY[t], doc_id])
+
+    datasets: dict[str, dict] = {}
+    gaps: list[str] = []
+    for ds, spec in DATASETS.items():
+        ov = (override.get("datasets") or {}).get(ds) or {}
+        cands = [d for d, t in types.items() if t in spec["from"] and d in tables]
+        if ov.get("file"):
+            cands = [d for d, f, *_ in docs if f == ov["file"] and d in tables] or cands
+        if not cands:
+            gaps.append(ds)
+            continue
+        doc_id = cands[0]
+        table = tables[doc_id]
+        df_cols = [r[0] for r in con.execute(f'DESCRIBE "{table}"').fetchall()]
+        sample = {c: [r[0] for r in con.execute(f'SELECT "{c}" FROM "{table}" WHERE "{c}" IS NOT NULL LIMIT 25').fetchall()]
+                  for c in df_cols}
+        cols = map_columns(ds, df_cols, sample)
+        for field, col in (ov.get("columns") or {}).items():
+            cols[field] = {"column": col, **({"scale": _scale(col, sample.get(col, []))}
+                                             if DATASETS[ds]["fields"].get(field.split("_current")[0].split("_prior")[0], {}).get("money") else {})}
+        if not cols:
+            gaps.append(ds)
+            continue
+        con.execute(_view_sql(ds, table, cols))
+        access = con.execute("SELECT access FROM table_acl WHERE table_name=?", [table]).fetchone()[0]
+        con.execute("INSERT INTO table_acl VALUES (?,?,?)", [f"std_{ds}", doc_id, access])
+        missing = [f for f in spec["fields"] if not any(k == f or k.startswith(f + "_") for k in cols)]
+        datasets[ds] = {"table": table, "doc_id": doc_id, "file": next(f for d, f, *_ in docs if d == doc_id),
+                        "columns": cols, "unmapped_fields": missing}
+
+    by_type: dict[str, list[str]] = {}
+    for doc_id, file, *_ in docs:
+        if types.get(doc_id):
+            by_type.setdefault(types[doc_id], []).append(file)
+    m = {"documents": {f: types.get(d) for d, f, *_ in docs}, "by_type": by_type, "datasets": datasets,
+         "missing_datasets": gaps, "unclassified": [f for d, f, *_ in docs if not types.get(d)],
+         "overrides_from": str(ov_path) if override else None,
+         "type_labels": {t: TYPE_LABEL[t] for t in TYPE_LABEL}, "type_categories": TYPE_CATEGORY,
+         "dataset_labels": DATASET_LABELS}
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "deal_map.json").write_text(json.dumps(m, indent=1, default=str))
+    return m
+
+
+def load_map() -> dict:
+    from app.config import get_settings
+    from app.vdr.ingest import build_vdr
+
+    build_vdr()
+    p = get_settings().deal_work_dir / "deal_map.json"
+    return json.loads(p.read_text()) if p.exists() else {"by_type": {}, "datasets": {}}
+
+
+def years(dataset: str = "customers", field: str = "revenue") -> tuple[int | None, int | None]:
+    cols = load_map().get("datasets", {}).get(dataset, {}).get("columns", {})
+    return (cols.get(f"{field}_prior") or {}).get("year"), (cols.get(f"{field}_current") or {}).get("year")
+
+
+def has(dataset: str, *fields: str) -> bool:
+    cols = load_map().get("datasets", {}).get(dataset, {}).get("columns", {})
+    return dataset in load_map().get("datasets", {}) and all(f in cols for f in fields)

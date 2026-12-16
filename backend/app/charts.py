@@ -1,77 +1,109 @@
-"""Data for the dashboard visuals. Data-room charts are plain SQL or cell reads,
-and deal charts read shared deal memory, so the visuals and the findings can
-never disagree."""
+"""Data for the dashboard visuals. Data-room charts read the Mapper's standard views
+(std_customers, std_ledger, ...) or locate rows in the seller's workbook by label, and
+deal charts read shared deal memory, so the visuals and the findings can never disagree.
+A chart whose data is not in the room is simply left out."""
 from __future__ import annotations
 
-from app.agents.playbook import QOE
+import re
+
+from app.agents.playbook import FORWARD, RECURRING, workbooks
 from app.memory.store import get_memory
 from app.rules import deal
-from app.tools.cells import read_cells
+from app.tools import grid
+from app.tools.cells import overrides
 from app.tools.sql import records
+from app.vdr.mapper import has, load_map
 
 SEVERITIES = ["High", "Medium", "Low"]
+FZ = r"\bfz(e|co|-?llc)\b|free ?zone"
 
 
-def _ebitda_bridge(deal_id: str | None) -> dict:
-    """Reported -> management adjusted (from the QoE formulas) -> diligence adjusted (from the verified finding)."""
-    cells = {c["address"]: c for c in read_cells(QOE, "Adjustments", "A6:C18")["cells"]}
-    summary = {c["address"]: c for c in read_cells(QOE, "Summary", "A8:B8")["cells"]}
-    steps = [{"label": "Reported EBITDA", "value": cells["B6"]["num"], "kind": "start", "cell": "Adjustments!B6"}]
-    for r in range(9, 16):
-        if f"B{r}" in cells:
-            label = cells[f"A{r}"]["value"]
-            steps.append({"label": label, "value": cells[f"B{r}"]["num"], "kind": "addback",
-                          "supported": f"C{r}" in cells and "emiratisation" not in label.lower(), "cell": f"Adjustments!B{r}"})
-    out = {"steps": steps, "formula_total": cells["B18"]["num"], "typed_summary": summary["B8"]["num"],
-           "diligence": [], "diligence_total": None}
+def _years() -> dict:
+    cols = load_map().get("datasets", {}).get("customers", {}).get("columns", {})
+    return {"prior": (cols.get("revenue_prior") or {}).get("year"), "current": (cols.get("revenue_current") or {}).get("year")}
+
+
+def _ebitda_bridge(deal_id: str | None) -> dict | None:
+    """Reported -> management adjusted (from the workbook's formulas) -> diligence adjusted (from the verified finding)."""
+    wb = next(iter(workbooks()), None)
+    br = grid.ebitda_bridge(wb) if wb else None
+    if not br:
+        return None
+    col = grid._col_letter(br.amount_col)
+    steps = [{"label": br.start.label, "value": br.start.num_at(br.amount_col), "kind": "start", "cell": f"{br.sheet}!{col}{br.start.row}"}]
+    for label, amt, ok, cat, r in br.items:
+        bad = re.search(RECURRING, label, re.I) or re.search(FORWARD, f"{label} {cat or ''}", re.I)
+        steps.append({"label": label, "value": amt, "kind": "addback", "supported": bool(ok and not bad),
+                      "cell": f"{br.sheet}!{col}{r.row}"})
+    total = br.end.num_at(br.amount_col) if br.end else round(sum(s["value"] for s in steps), 2)
+    typed = next((o["typed_value"] for o in overrides() if o["file"] == wb and re.search(r"adjusted ebitda", o.get("label") or "", re.I)), None)
+    out = {"steps": steps, "formula_total": total, "typed_summary": typed, "diligence": [], "diligence_total": None}
     if deal_id:
         f = next((f for f in get_memory().findings(deal_id) if f["check_id"] == "F-QOE-ADDBACKS" and f["status"] == "verified"), None)
         if f:
             m = f["metric"]
-            out["diligence"] = [{"label": "Related-party rent at market", "value": -m["rent_gap_aed_m"]}]
-            out["diligence_total"] = m["diligence_adjusted_aed_m"]
+            if m.get("rent_gap_m"):
+                out["diligence"] = [{"label": "Related-party rent at market", "value": -m["rent_gap_m"]}]
+            out["diligence_total"] = m.get("diligence_adjusted_m")
     return out
 
 
 def _price_bridge(deal_id: str) -> dict | None:
     from app.agents.memo import price_implications
 
-    px = price_implications(get_memory().findings(deal_id))
+    px = price_implications(get_memory().findings(deal_id), deal_id)
     if not px:
         return None
     return {k: v for k, v in px.items() if k != "calcs"}
 
 
-def chart_data(deal_id: str | None = None) -> dict:
-    revenue = records("""SELECT month, customer_location AS channel, entity, ROUND(SUM(amount_aed_m),2) AS amount
-        FROM general_ledger WHERE category='Revenue' GROUP BY 1,2,3 ORDER BY 1""")
+def _revenue_mix() -> dict | None:
+    if not has("ledger", "period", "amount", "category"):
+        return None
+    loc = "location" if has("ledger", "location") else "NULL"
+    ent = "entity" if has("ledger", "entity") else "NULL"
+    rows = records(f"""SELECT CAST(period AS VARCHAR) AS month, {loc} AS channel, {ent} AS entity, ROUND(SUM(amount),2) AS amount
+        FROM std_ledger WHERE regexp_matches(lower(category), 'revenue|sales|turnover') AND NOT regexp_matches(lower(category), 'cost|cogs|expense') GROUP BY 1,2,3 ORDER BY 1""", limit=2000)
+    if not rows:
+        return None
     months: dict[str, dict] = {}
-    for r in revenue:
-        q = months.setdefault(r["month"], {"month": r["month"]})
-        key = "FZE mainland (non-qualifying)" if r["entity"].endswith("FZE") and r["channel"] == "Mainland" else (
-            "Mainland (LLC)" if r["channel"] == "Mainland" else "Free zone and export (FZE)")
+    series: dict[str, bool] = {}
+    for r in rows:
+        ch = str(r["channel"] or "Revenue")
+        flagged = bool(r["entity"] and re.search(FZ, str(r["entity"]), re.I) and re.search(r"mainland|onshore", ch, re.I))
+        key = "Free zone entity billing mainland customers" if flagged else ch
+        series[key] = series.get(key, False) or flagged
+        q = months.setdefault(r["month"][:7], {"month": r["month"][:7]})
         q[key] = round(q.get(key, 0) + r["amount"], 2)
+    keys = sorted(series, key=lambda k: (series[k], k))
+    return {"series": [{"key": k, "highlight": series[k]} for k in keys], "rows": list(months.values())}
 
-    concentration = records("""WITH r AS (SELECT customer_name, revenue_fy2025_aed_m AS rev,
-        ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rank FROM customers)
-        SELECT rank, customer_name AS customer, rev AS revenue,
-        ROUND(100*SUM(rev) OVER (ORDER BY rank)/(SELECT SUM(rev) FROM r),1) AS cumulative_pct
-        FROM r WHERE rank <= 15 ORDER BY rank""")
 
-    cohort = records("""SELECT customer_name AS customer, fy2024_revenue AS prior, fy2025_revenue AS current, yoy_change_pct
-        FROM cohort_revenue ORDER BY yoy_change_pct ASC LIMIT 8""")
-
-    as_of = deal()["as_of"]
-    renewals = records(f"""SELECT CASE WHEN contract_end_date < DATE '{as_of}' THEN 'Past due'
-        WHEN contract_end_date < DATE '{as_of}' + INTERVAL 6 MONTH THEN '0-6 months'
-        WHEN contract_end_date < DATE '{as_of}' + INTERVAL 12 MONTH THEN '6-12 months'
-        ELSE 'Over 12 months' END AS bucket, ROUND(SUM(revenue_fy2025_aed_m),1) AS revenue, COUNT(*) AS customers
-        FROM customers GROUP BY 1""")
-    order = ["Past due", "0-6 months", "6-12 months", "Over 12 months"]
-    renewals.sort(key=lambda r: order.index(r["bucket"]))
-
-    out = {"currency": deal()["currency"], "revenue": list(months.values()), "concentration": concentration,
-           "cohort": cohort, "renewals": renewals, "ebitda_bridge": _ebitda_bridge(deal_id)}
+def chart_data(deal_id: str | None = None) -> dict:
+    out: dict = {"currency": deal()["currency"], "years": _years(), "revenue": _revenue_mix(),
+                 "ebitda_bridge": _ebitda_bridge(deal_id), "concentration": [], "cohort": [], "renewals": []}
+    if has("customers", "customer", "revenue_current"):
+        out["concentration"] = records("""WITH r AS (SELECT customer, revenue_current AS rev,
+            ROW_NUMBER() OVER (ORDER BY revenue_current DESC) AS rank FROM std_customers WHERE revenue_current IS NOT NULL)
+            SELECT rank, customer, ROUND(rev,2) AS revenue,
+            ROUND(100*SUM(rev) OVER (ORDER BY rank)/(SELECT SUM(rev) FROM r),1) AS cumulative_pct
+            FROM r WHERE rank <= 15 ORDER BY rank""")
+    ds = "cohort" if has("cohort", "customer", "revenue_prior", "revenue_current") else \
+        "customers" if has("customers", "customer", "revenue_prior", "revenue_current") else None
+    if ds:
+        out["cohort"] = records(f"""WITH t AS (SELECT customer, revenue_prior, revenue_current FROM std_{ds}
+            WHERE revenue_prior > 0 ORDER BY revenue_prior DESC LIMIT 20)
+            SELECT customer, ROUND(revenue_prior,2) AS prior, ROUND(revenue_current,2) AS current,
+            ROUND(100*(revenue_current-revenue_prior)/revenue_prior,1) AS yoy_change_pct FROM t ORDER BY yoy_change_pct ASC LIMIT 8""")
+    if has("customers", "contract_end", "revenue_current"):
+        as_of = deal()["as_of"]
+        out["renewals"] = records(f"""SELECT CASE WHEN CAST(contract_end AS DATE) < DATE '{as_of}' THEN 'Past due'
+            WHEN CAST(contract_end AS DATE) < DATE '{as_of}' + INTERVAL 6 MONTH THEN '0-6 months'
+            WHEN CAST(contract_end AS DATE) < DATE '{as_of}' + INTERVAL 12 MONTH THEN '6-12 months'
+            ELSE 'Over 12 months' END AS bucket, ROUND(SUM(revenue_current),1) AS revenue, COUNT(*) AS customers
+            FROM std_customers WHERE contract_end IS NOT NULL GROUP BY 1""")
+        order = ["Past due", "0-6 months", "6-12 months", "Over 12 months"]
+        out["renewals"].sort(key=lambda r: order.index(r["bucket"]))
 
     if deal_id:
         mem = get_memory()

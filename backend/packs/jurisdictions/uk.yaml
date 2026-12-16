@@ -1,0 +1,55 @@
+# UK rule pack: the local rules the agents apply to a UK target.
+#
+# Same shape as the UAE pack: agents read rates and formulas from here, cite the rule id,
+# and the deterministic calculator applies them. Checked against the public sources under
+# each rule on 16 Dec 2026. A demo, not tax advice: confirm with UK advisers before use.
+id: uk
+name: United Kingdom
+currency: GBP
+checked_on: "2026-12-16"
+
+corporate_tax:
+  id: UK-CT
+  title: Corporation tax (financial years from 1 April 2023)
+  main_rate_pct: 25
+  small_profits_rate_pct: 19
+  small_profits_limit: 50000          # GBP; 19% at or below this
+  upper_limit: 250000                 # GBP; 25% at or above this, marginal relief in between
+  marginal_relief_fraction: 0.015     # 3/200
+  note: "Limits are divided by the number of associated companies and pro-rated for short periods."
+  sources:
+    - https://www.gov.uk/government/publications/rates-and-allowances-corporation-tax/rates-and-allowances-corporation-tax
+    - https://www.gov.uk/corporation-tax-rates
+
+rd_relief:
+  id: UK-RD
+  title: merged R&D expenditure credit scheme
+  credit_rate_pct: 20
+  applies_from: "Accounting periods beginning on or after 1 April 2024"
+  treatment: "An above-the-line credit, taxable as trading income; loss-making R&D-intensive SMEs may claim enhanced support instead."
+  sources:
+    - https://www.gov.uk/guidance/research-and-development-rd-tax-relief-the-merged-scheme-and-enhanced-rd-intensive-support
+
+checks: [F-TAX-RATE, F-RD-CREDIT]
+
+request_list:
+  - ["Corporation tax computations and returns (CT600)", "Tax", [tax_paper]]
+  - ["R&D tax claims and HMRC correspondence", "Tax", [tax_paper]]
+  - ["Confirmation statement and register of members (Companies House)", "Corporate", [group_structure]]
+
+fact_keys:
+  rd_credit_m: {label: "R&D tax credit in EBITDA", unit: "{cur} m", tol: [0.1, 0], severity: High}
+
+claims:
+  numeric: []
+  qualitative:
+    - id: rd-secure
+      in: [cim]
+      meetings: "R&D tax credit claim HMRC"
+      pattern: "R&D (?:tax )?credits? (?:are|is) (?:secure|recurring|safe|agreed)"
+      target: F-RD-CREDIT
+      message: "The seller describes the R&D tax credit as secure, but HMRC has opened an enquiry into the claim and the credit makes up {share_of_ebitda_pct}% of EBITDA."
+      evidence: [tax_paper, "enquiry|compliance check"]
+
+missed_angles:
+  - [F-RD-CREDIT, F-TAX-RATE, "The R&D credit is under enquiry. Is the forecast's tax charge right at all? Check the rate it applies."]

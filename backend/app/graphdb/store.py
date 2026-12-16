@@ -149,15 +149,16 @@ class DealGraph:
         if not (s.neo4j_uri and s.neo4j_password):
             self._neo_error = "NEO4J_URI not set"
             return None
-        if self._neo is None and time.time() - self._last_try > 30:
-            self._last_try = time.time()
-            try:
-                self._neo = _Neo4j(s.neo4j_uri, s.neo4j_username, s.neo4j_password, s.neo4j_database)
-                self._neo_error = None
-                log.info("Connected to Neo4j at %s", s.neo4j_uri)
-            except Exception as e:  # noqa: BLE001
-                self._neo_error = f"{type(e).__name__}: {e}"[:300]
-                log.warning("Neo4j unavailable, using local graph: %s", self._neo_error)
+        with _CONNECT_LOCK:  # concurrent callers wait for one connection attempt instead of seeing "local"
+            if self._neo is None and time.time() - self._last_try > 30:
+                self._last_try = time.time()
+                try:
+                    self._neo = _Neo4j(s.neo4j_uri, s.neo4j_username, s.neo4j_password, s.neo4j_database)
+                    self._neo_error = None
+                    log.info("Connected to Neo4j at %s", s.neo4j_uri)
+                except Exception as e:  # noqa: BLE001
+                    self._neo_error = f"{type(e).__name__}: {e}"[:300]
+                    log.warning("Neo4j unavailable, using local graph: %s", self._neo_error)
         return self._neo
 
     def status(self) -> dict:
@@ -323,6 +324,7 @@ class DealGraph:
         }
 
 
+_CONNECT_LOCK = threading.Lock()
 _graph: DealGraph | None = None
 _glock = threading.Lock()
 

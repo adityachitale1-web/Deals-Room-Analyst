@@ -1,0 +1,18 @@
+# Streamlit Community Cloud installs this file (the React + FastAPI app uses backend/requirements.txt).
+streamlit>=1.50
+altair>=5
+pydantic>=2.9
+pydantic-settings>=2.6
+langgraph>=0.2.56
+openai>=1.54
+duckdb>=1.1
+pandas>=2.2
+openpyxl>=3.1
+pypdf>=5.1
+pdfplumber>=0.11
+python-docx>=1.1
+scikit-learn>=1.5
+pyyaml>=6.0
+rank-bm25>=0.2.2
+neo4j>=5.20
+networkx>=3.3
