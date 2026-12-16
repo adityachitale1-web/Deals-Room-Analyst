@@ -40,7 +40,7 @@ from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
 from app.llm import llm_available, model_label  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
-from app.orchestration.runner import start_ask, start_run, start_seller_review  # noqa: E402
+from app.orchestration.runner import active_run, start_ask, start_run, start_seller_review  # noqa: E402
 from app.rules import available_packs, deal, rules  # noqa: E402
 from app.vdr.acl import ROLE_LABELS  # noqa: E402
 
@@ -185,6 +185,9 @@ def _deal_header(title: str, blurb: str = "") -> None:
         st.markdown(f"## {title}")
         if blurb:
             st.markdown(f"<div class='dra-blurb'>{blurb}</div>", unsafe_allow_html=True)
+        cur = active_run(DEAL)
+        if cur and not cur.done.is_set() and title != "Deal summary":
+            st.caption(":blue[A full review is running. Results on this page update when it finishes (see Deal summary).]")
     with right:
         if st.button("Ask the Deal Lead", icon=":material/chat:", key=f"ask_{title}", width="stretch"):
             ask_dialog()
@@ -225,6 +228,81 @@ def ask_dialog() -> None:
             st.markdown(ans["answer"] if ans else "The team could not answer this one. Try rephrasing it.")
 
 
+# The stages of a full review, in order, with the agent event that marks each one done.
+STAGES = [("librarian", "Librarian files and maps the data room"), ("deal_lead_plan", "Deal Lead plans the work"),
+          ("specialists", "Specialists analyse the documents"), ("red_team", "Red Team challenges the findings"),
+          ("guardrails", "Guardrails check every citation"), ("judge", "Judge reviews high-severity findings"),
+          ("memo", "Deal Lead writes the IC memo")]
+
+
+def _stage(run) -> int:
+    """How many stages of a full review are finished, from the run's events."""
+    done_agents = [e.get("agent") for e in run.events if e.get("type") == "agent_status" and e.get("status") == "done"]
+    n = 0
+    if "librarian" in done_agents:
+        n = 1
+    if any(e.get("type") == "plan" for e in run.events):
+        n = max(n, 2)
+    if any(a in done_agents for a in ("financial", "legal", "commercial")):
+        n = max(n, 3)
+    if "red_team" in done_agents:
+        n = max(n, 4)
+    if "guardrails" in done_agents:
+        n = max(n, 5)
+    if "judge" in done_agents:
+        n = max(n, 6)
+    if any(e.get("type") == "memo" for e in run.events) or run.done.is_set():
+        n = 7
+    return n
+
+
+def _clock(ts: float) -> str:
+    from datetime import datetime, timedelta, timezone
+
+    return datetime.fromtimestamp(ts, timezone(timedelta(hours=4))).strftime("%H:%M") + " GST"
+
+
+def review_status() -> None:
+    """Banner on the Deal summary page: running (with live progress), complete, or failed."""
+    run = active_run(DEAL)
+    if run is None:
+        if memo:
+            st.success(f"**Full review complete.** Latest result: score {memo['score']}/100, {memo['recommendation'].lower()}.",
+                       icon=":material/task_alt:")
+        return
+    if not run.done.is_set():
+        _live_progress()
+        return
+    failed = next((e for e in run.events if e.get("type") == "run_failed"), None)
+    mins = max(1, round(((run.finished_at or time.time()) - run.started_at) / 60))
+    if failed:
+        st.error(f"**The review stopped with an error** after {mins} min: {failed.get('error')}. Press Re-run to try again.",
+                 icon=":material/error:")
+    else:
+        st.success(f"**Full review complete** at {_clock(run.finished_at or time.time())} (took {mins} min). "
+                   + (f"Score {memo['score']}/100, {memo['recommendation'].lower()}." if memo else ""), icon=":material/task_alt:")
+        if not st.session_state.get(f"toasted_{run.run_id}"):
+            st.session_state[f"toasted_{run.run_id}"] = True
+            st.toast("Full review complete", icon=":material/task_alt:")
+
+
+@st.fragment(run_every=3)
+def _live_progress() -> None:
+    run = active_run(DEAL)
+    if run is None or run.done.is_set():
+        st.rerun(scope="app")  # refresh the whole page with the results
+        return
+    n = _stage(run)
+    mins = int((time.time() - run.started_at) // 60)
+    with st.container(border=True):
+        st.markdown(f"**:blue[Full review in progress]** · started {_clock(run.started_at)} · {mins} min so far. "
+                    "You can browse other pages; this banner turns green when the review is finished.")
+        st.progress(n / len(STAGES), text=f"Step {min(n + 1, len(STAGES))} of {len(STAGES)}: {STAGES[min(n, len(STAGES) - 1)][1]}")
+        last = next((x for x in (_describe(e) for e in reversed(run.events)) if x), None)
+        if last:
+            st.caption(f"Latest: {last}")
+
+
 def page_home() -> None:
     _deal_header("Deal summary", "Where the deal stands: the team's verdict, the biggest risks, and what to read next.")
     high = sum(1 for f in verified if f["severity"] == "High")
@@ -233,12 +311,15 @@ def page_home() -> None:
     k[1].metric("Verified findings", len(verified), help=f"{high} of them high severity", border=True)
     k[2].metric("Seller claims contradicted", len(charts.get("claims_vs_reality") or []), border=True)
     k[3].metric("Value gap vs latest offer", f"{CUR} {round(px['gap'])}m" if px else "–", border=True)
-    with _section("Run the review", "The six agents read the data room, check each other's work and draft the memo. About a minute."):
+    with _section("Run the review", "The six agents read the data room, check each other's work and draft the memo. About a minute without a model key, a few minutes with Claude."):
         a, b = st.columns([3, 1], vertical_alignment="center")
         a.markdown(f"**Recommendation:** {memo['recommendation']}" if memo else "Not run yet for this deal.")
-        if b.button("Re-run full review" if memo else "Run full review", type="primary", width="stretch", icon=":material/play_arrow:"):
-            _watch(start_run(DEAL, role=role), "The team is working")
+        running = bool(active_run(DEAL)) and not active_run(DEAL).done.is_set()
+        if b.button("Review running…" if running else "Re-run full review" if memo else "Run full review", type="primary",
+                    width="stretch", icon=":material/play_arrow:", disabled=running):
+            start_run(DEAL, role=role)
             st.rerun()
+    review_status()
     if not memo:
         with _section("How to use this"):
             st.markdown("1. Pick a deal in the sidebar, or add one under **Data room > Upload a data room**.\n"

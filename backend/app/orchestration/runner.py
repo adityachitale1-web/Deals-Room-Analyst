@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Iterator
 
 from app.agents.context import set_context
@@ -20,6 +21,8 @@ class Run:
         self.events: list[dict] = []
         self.done = threading.Event()
         self._cond = threading.Condition()
+        self.started_at = time.time()
+        self.finished_at: float | None = None
 
     def emit(self, ev: dict) -> None:
         with self._cond:
@@ -45,6 +48,7 @@ class Run:
                 yield None
 
     def finish(self) -> None:
+        self.finished_at = time.time()
         self.done.set()
         with self._cond:
             self._cond.notify_all()
