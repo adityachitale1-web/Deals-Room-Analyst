@@ -50,7 +50,7 @@ BLUE, ORANGE, GREEN, GOLD, GREY, RED = "#257de0", "#f47230", "#00b894", "#f2a600
 SEV = {"High": "🔴", "Medium": "🟠", "Low": "⚪"}
 
 
-@st.cache_resource
+@st.cache_resource(show_spinner="Starting up: indexing the data room (first visit only)…")
 def _boot() -> str:
     """Index the open deal once per server process."""
     from app.agents.seller_qa import reset_uploads
@@ -106,22 +106,79 @@ def _describe(e: dict) -> str | None:
 
 # ------------------------------------------------------------------ sidebar: deals and upload
 with st.sidebar:
-    st.title("Deal Room Analyst")
-    st.caption(f"Graph: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local'}** · "
-               f"{'LLM: on' if llm_available() else 'Offline mode (no LLM key)'}")
-    role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r])
-
-    st.subheader("Deals")
+    st.markdown("**Open deal**")
     deals = workspace.list_deals()
     ids = [d["deal_id"] for d in deals]
-    pick = st.selectbox("Open deal", ids, index=ids.index(DEAL) if DEAL in ids else 0,
-                        format_func=lambda i: next(f"{d['name']} ({d['deal_type']}, {d['jurisdiction']})" for d in deals if d["deal_id"] == i))
-    if pick != DEAL and st.button("Open this deal", type="primary"):
+    pick = st.selectbox("Open deal", ids, index=ids.index(DEAL) if DEAL in ids else 0, label_visibility="collapsed",
+                        format_func=lambda i: next(f"{d['name']} ({d['deal_type'].replace('_', ' ')}, {d['jurisdiction'].upper()})"
+                                                   for d in deals if d["deal_id"] == i))
+    if pick != DEAL and st.button("Open this deal", type="primary", width="stretch"):
         with st.spinner("Indexing the data room and mapping it…"):
             workspace.activate(pick)
         st.rerun()
+    role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r],
+                        help="The deal team cannot read clean-team documents (customer pricing, payroll, executive pay).")
+    st.caption(f"Graphs: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local store'}** · "
+               f"Model: **{'on' if llm_available() else 'off (rules only)'}**")
 
-    st.subheader("New deal: upload a data room")
+
+# ------------------------------------------------------------------ shared state for every page
+memo = mem.memo(DEAL)
+findings = [f for f in mem.findings(DEAL) if not memo or f["run_id"] == memo["run_id"]]
+verified = [f for f in findings if f["status"] == "verified"]
+charts = chart_data(DEAL)
+px = charts.get("price_bridge")
+
+
+def _deal_header(title: str, blurb: str = "") -> None:
+    st.caption(f"{D['name']} · {D['target']['name']} · " + " · ".join(x for x in D["pack_names"].values() if x))
+    st.markdown(f"## {title}")
+    if blurb:
+        st.caption(blurb)
+
+
+def page_home() -> None:
+    st.markdown(f"## {D['name']} · {D['target']['name']}")
+    st.caption(" · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR} · as of {D.get('as_of')}")
+    with st.container(border=True):
+        top = st.columns([1, 1, 1, 1, 1.3], vertical_alignment="center")
+        top[0].metric("Deal score", f"{memo['score']}/100" if memo else "–", help="From the verified findings")
+        top[0].caption(memo["recommendation"] if memo else "Not run yet")
+        top[1].metric("Verified findings", len(verified))
+        top[1].caption(f"{sum(1 for f in verified if f['severity'] == 'High')} high severity")
+        top[2].metric("Seller claims contradicted", len(charts.get("claims_vs_reality") or []))
+        top[3].metric("Value gap vs latest offer", f"{CUR} {round(px['gap'])}m" if px else "–")
+        with top[4]:
+            if st.button("Run full review" if not memo else "Re-run full review", type="primary", width="stretch"):
+                _watch(start_run(DEAL, role=role), "The team is working")
+                st.rerun()
+            st.caption("About a minute. You can watch each agent work.")
+    if not memo:
+        st.info("**How to use this:** 1. pick or upload a deal in the sidebar. 2. Press **Run full review**. "
+                "3. Read the results under **Results**, see how the agents worked under **Agents**, and ask follow-up "
+                "questions under **Ask & follow up**.")
+        return
+    left, right = st.columns([1.4, 1])
+    with left:
+        st.markdown("#### Top risks")
+        risks = sorted([f for f in verified if f["kind"] == "risk"], key=lambda f: ("High", "Medium", "Low").index(f["severity"]))
+        for f in risks[:6]:
+            st.markdown(f"{SEV[f['severity']]} **{f['title']}**  \n<span style='color:#6b6b6b;font-size:0.9em'>{f['category']}"
+                        f" · {AGENT_NAMES.get(f['owner'], f['owner'])}</span>", unsafe_allow_html=True)
+        st.page_link(PAGES["findings"], label="All findings with their evidence →")
+    with right:
+        st.markdown("#### Where to go next")
+        for key, label in (("charts", "Charts: EBITDA bridge, price, concentration, cohorts"),
+                           ("memo", "Investment committee memo"), ("interactions", "How the agents worked together"),
+                           ("seller", f"{len(mem.questions(DEAL))} questions for the seller"),
+                           ("ask", "Ask the Deal Lead a question")):
+            st.page_link(PAGES[key], label=label)
+
+
+def page_upload() -> None:
+    st.markdown("#### Upload a new data room")
+    st.caption("Add the seller's documents (PDF, Word, Excel, CSV, or one zip), choose the deal type and country, "
+               "and the Librarian files and maps them. Then open the deal and press **Run full review**.")
     packs = available_packs()
     with st.form("new_deal", clear_on_submit=False):
         name = st.text_input("Deal name", placeholder="Project Falcon")
@@ -152,29 +209,6 @@ with st.sidebar:
             st.rerun()
 
 
-# ------------------------------------------------------------------ header
-memo = mem.memo(DEAL)
-findings = [f for f in mem.findings(DEAL) if not memo or f["run_id"] == memo["run_id"]]
-verified = [f for f in findings if f["status"] == "verified"]
-st.markdown(f"### {D['name']} · {D['target']['name']}")
-st.caption(" · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR} · as of {D.get('as_of')}")
-
-top = st.columns([1, 1, 1, 1, 1.4])
-charts = chart_data(DEAL)
-px = charts.get("price_bridge")
-top[0].metric("Deal score", f"{memo['score']}/100" if memo else "–")
-top[0].caption(memo["recommendation"] if memo else "Not run yet")
-top[1].metric("Findings past the guardrails", len(verified))
-top[1].caption(f"{sum(1 for f in verified if f['severity'] == 'High')} high severity")
-top[2].metric("Seller claims contradicted", len(charts.get("claims_vs_reality") or []))
-top[3].metric("Value gap vs latest offer", f"{CUR} {round(px['gap'])}m" if px else "–")
-with top[4]:
-    if st.button("Run full review" if not memo else "Re-run full review", type="primary", width="stretch"):
-        _watch(start_run(DEAL, role=role), "The team is working")
-        st.rerun()
-
-tabs = st.tabs(["Overview", "Agent interactions", "Findings", "Ask the Deal Lead", "Seller Q&A", f"{D['pack_names']['jurisdiction']} rules",
-                "Graphs", "Data room", "Memo", "Audit trail"])
 
 
 # ------------------------------------------------------------------ overview charts
@@ -182,9 +216,10 @@ def _bar_axis():
     return alt.Axis(labelAngle=-35, labelLimit=140, title=None)
 
 
-with tabs[0]:
+def page_overview() -> None:
+    _deal_header('Charts', 'What the numbers say, side by side with what the seller claimed.')
     if not memo:
-        st.info("Press **Run full review** to have the team analyse this data room.")
+        st.info("Press **Run full review** on the Deal summary page to have the team analyse this data room.")
     cvr = charts.get("claims_vs_reality") or []
     if cvr:
         st.markdown("**Seller's claims vs the data room**")
@@ -254,7 +289,8 @@ with tabs[0]:
                        + base.mark_text().encode(text="count:Q"), width="stretch")
 
 # ------------------------------------------------------------------ agent interactions
-with tabs[1]:
+def page_interactions() -> None:
+    _deal_header('Agent interactions', 'How the agents handed work to each other on this deal.')
     import math
 
     from app.interactions import agent_interactions
@@ -263,7 +299,7 @@ with tabs[1]:
     st.markdown("**How the agents worked together on this deal.** Each line is a real handoff from this run, "
                 "taken from shared deal memory; thicker lines carried more items. Hover a line or an agent for details.")
     if not ia["has_run"]:
-        st.info("Press **Run full review** to see the agents interact.")
+        st.info("Press **Run full review** on the Deal summary page to see the agents interact.")
     else:
         W, H, R = 960, 600, 34
         GCOL = {"assigns work": BLUE, "hands over results": GREEN, "challenges": RED}
@@ -354,7 +390,8 @@ with tabs[1]:
                      hide_index=True, width="stretch")
 
 # ------------------------------------------------------------------ findings
-with tabs[2]:
+def page_findings() -> None:
+    _deal_header('Findings', 'Every finding that passed the Red Team, the Guardrails and the Judge, with its evidence.')
     if not findings:
         st.info("No findings yet.")
     for sev in ("High", "Medium", "Low"):
@@ -379,7 +416,8 @@ with tabs[2]:
         st.caption(f"{len(withheld)} drafts were withheld by the Red Team or the guardrails.")
 
 # ------------------------------------------------------------------ ask
-with tabs[3]:
+def page_ask() -> None:
+    _deal_header('Ask the Deal Lead', 'Ask anything about the deal; the Deal Lead splits it into tasks for the specialists.')
     for t in [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-8:]:
         with st.chat_message("user" if t["kind"] == "question" else "assistant"):
             st.markdown(t["text"])
@@ -393,7 +431,8 @@ with tabs[3]:
         st.rerun()
 
 # ------------------------------------------------------------------ seller Q&A
-with tabs[4]:
+def page_seller() -> None:
+    _deal_header('Seller Q&A', "Questions the agents raised for the seller, and the Red Team's review of the answers.")
     qs = mem.questions(DEAL)
     st.markdown(f"**{len(qs)} questions for the seller**, raised by the agents from gaps and discrepancies.")
     if qs:
@@ -417,7 +456,8 @@ with tabs[4]:
             st.rerun()
 
 # ------------------------------------------------------------------ rules
-with tabs[5]:
+def page_rules() -> None:
+    _deal_header(f"{D['pack_names'].get('jurisdiction') or 'Country'} rules", 'Local rules the agents applied, and what they found against each.')
     r = rules()
     st.markdown(f"**{r['name']}** rule pack" + (f", checked {r['checked_on']}" if r.get("checked_on") else ""))
     st.caption("The agents read local rules from this pack instead of the model's memory, and cite them in each finding.")
@@ -427,7 +467,8 @@ with tabs[5]:
                 st.json({x: y for x, y in v.items() if x not in ("id", "title")})
 
 # ------------------------------------------------------------------ graphs
-with tabs[6]:
+def page_graphs() -> None:
+    _deal_header('Knowledge and context graphs', 'What is true about the target, and how the team reached its conclusions.')
     import networkx as nx
 
     kind = st.radio("Graph", ["knowledge", "context"], horizontal=True,
@@ -455,7 +496,8 @@ with tabs[6]:
         st.info("Run the full review to build the graphs.")
 
 # ------------------------------------------------------------------ data room map
-with tabs[7]:
+def page_dataroom() -> None:
+    _deal_header('Data room and clauses', 'How the Librarian read the room, and the contract clauses extracted into the knowledge graph.')
     m = workspace.deal_map()
     st.markdown(f"**How the Librarian read the room**: {len(m.get('documents', {}))} documents, "
                 f"{len(m.get('unclassified', []))} not recognised.")
@@ -485,13 +527,15 @@ with tabs[7]:
         st.caption("Run the full review to extract clauses.")
 
 # ------------------------------------------------------------------ memo and audit
-with tabs[8]:
+def page_memo() -> None:
+    _deal_header('Investment committee memo', '')
     if memo:
         st.download_button("Download memo (.md)", memo["markdown"], file_name=f"{DEAL}_IC_memo.md")
         st.markdown(memo["markdown"])
     else:
         st.info("Run the full review to draft the memo.")
-with tabs[9]:
+def page_audit() -> None:
+    _deal_header('Audit trail', 'Every tool call by every agent, in a tamper-evident hash chain.')
     a = mem.verify_audit(DEAL)
     st.markdown(f"Hash chain **{'intact' if a.get('intact') else 'BROKEN'}** · {a.get('entries', 0)} entries")
     log = mem.audit_log(DEAL, 300)
@@ -499,3 +543,40 @@ with tabs[9]:
         st.dataframe(pd.DataFrame([{"#": e.get("seq"), "Agent": AGENT_NAMES.get(e.get("agent"), e.get("agent")), "Action": e.get("action"),
                                     "Documents read": ", ".join(d.get("file") or "" for d in e.get("docs_read") or [])[:120],
                                     "Hash": (e.get("hash") or "")[:12]} for e in log]), hide_index=True, width="stretch")
+
+
+# ------------------------------------------------------------------ navigation
+def _version() -> str:
+    import subprocess
+
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+                              timeout=5).stdout.strip() or "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+PAGES = {
+    "home": st.Page(page_home, title="Deal summary", icon=":material/dashboard:", default=True),
+    "upload": st.Page(page_upload, title="Upload a data room", icon=":material/upload_file:", url_path="upload"),
+    "dataroom": st.Page(page_dataroom, title="Data room and clauses", icon=":material/folder_open:", url_path="data-room"),
+    "charts": st.Page(page_overview, title="Charts", icon=":material/bar_chart:", url_path="charts"),
+    "findings": st.Page(page_findings, title="Findings", icon=":material/fact_check:", url_path="findings"),
+    "rules": st.Page(page_rules, title=f"{D['pack_names'].get('jurisdiction') or 'Country'} rules", icon=":material/gavel:", url_path="rules"),
+    "memo": st.Page(page_memo, title="IC memo", icon=":material/description:", url_path="memo"),
+    "interactions": st.Page(page_interactions, title="Agent interactions", icon=":material/hub:", url_path="interactions"),
+    "graphs": st.Page(page_graphs, title="Knowledge and context graphs", icon=":material/share:", url_path="graphs"),
+    "audit": st.Page(page_audit, title="Audit trail", icon=":material/history:", url_path="audit"),
+    "ask": st.Page(page_ask, title="Ask the Deal Lead", icon=":material/chat:", url_path="ask"),
+    "seller": st.Page(page_seller, title="Seller Q&A", icon=":material/question_answer:", url_path="seller-qa"),
+}
+nav = st.navigation({
+    "Deal": [PAGES["home"], PAGES["upload"], PAGES["dataroom"]],
+    "Results": [PAGES["charts"], PAGES["findings"], PAGES["rules"], PAGES["memo"]],
+    "Agents": [PAGES["interactions"], PAGES["graphs"], PAGES["audit"]],
+    "Ask & follow up": [PAGES["ask"], PAGES["seller"]],
+})
+with st.sidebar:
+    st.divider()
+    st.caption(f"Version {_version()}")
+nav.run()
