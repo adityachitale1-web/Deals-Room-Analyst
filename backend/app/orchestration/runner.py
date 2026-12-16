@@ -119,7 +119,7 @@ def start_run(deal_id: str, *, role: str | None = None, background: bool = True)
 
 def start_ask(deal_id: str, question: str, *, role: str | None = None, background: bool = True) -> Run:
     """Ask-bar questions stream through the same event mechanism as a full run."""
-    from app.agents.ask import answer_from_memory, route
+    from app.agents.ask import answer_from_memory, answer_out_of_scope, answer_seller_questions, route
 
     run = Run(deal_id, new_id("ask"), kind="ask")
     RUNS[run.run_id] = run
@@ -131,6 +131,10 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
             r = route(question)
             if r == "recall":
                 answer_from_memory(deal_id, question, role)
+            elif r == "out_of_scope":
+                answer_out_of_scope(deal_id, question)
+            elif r == "seller_questions":
+                answer_seller_questions(deal_id, question)
             else:
                 get_memory().add_timeline(deal_id, "question", question, speaker="Deal team")
                 run.emit({"type": "ask_received", "agent": "deal_lead", "question": question})

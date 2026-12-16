@@ -13,6 +13,7 @@ behind it.
 from __future__ import annotations
 
 import json
+import re
 
 from app.agents.context import emit, pace
 from app.agents.playbook import CATEGORY, OWNERS, find_in, question_for
@@ -306,6 +307,90 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     return out
 
 
+STOP = set("""a an the of to in on for and or is are was were be been it its this that these those what which who whom how much many
+does do did there any we our you your can could should would will with by from at as about than then if into right now me tell show give
+company target deal seller sellers""".split())
+ALIAS = {"arr": "annual recurring revenue", "nrr": "net revenue retention", "ebitda": "ebitda", "runway": "cash runway months",
+         "cash": "cash runway", "largest": "largest customer",
+         "concentration": "top 10 customer share", "churn": "revenue decline", "shrank": "revenue decline", "tax": "tax"}
+
+
+def _words(text: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z0-9&-]+", (text or "").lower()):
+        if w in STOP or len(w) < 3:
+            continue
+        out.add(w.rstrip("s") if len(w) > 4 else w)
+        out |= set(ALIAS.get(w, "").split())
+    return out
+
+
+def _relevant(question: str, f: dict) -> bool:
+    q = _words(question)
+    return bool(q & _words(" ".join([f["title"], f["claim"], f.get("category") or ""])))
+
+
+STRONG = {"arr", "nrr", "ebitda", "runway", "valuation", "debt", "retention", "recurring", "decline", "concentration"}
+
+
+def _fact_lines(deal_id: str, question: str) -> list[str]:
+    """Figures from the fact store that the question asks about: the seller's claim next to what the data shows.
+    Only the best-matching figures are shown, and only when the match is specific (two shared words, or a key term)."""
+    q = _words(question)
+    by_key: dict[str, list[dict]] = {}
+    for f in get_memory().facts(deal_id):
+        by_key.setdefault(f["key"], []).append(f)
+    scored = {k: q & _words(fs[0]["label"]) for k, fs in by_key.items()}
+    scored = {k: v for k, v in scored.items() if len(v) >= 2 or v & STRONG}
+    best = max((len(v) for v in scored.values()), default=0)
+    lines = []
+    for key, fs in by_key.items():
+        if key not in scored or len(scored[key]) < best:
+            continue
+        data = [f for f in fs if f["kind"] == "data"]
+        claim = [f for f in fs if f["kind"] == "claim"]
+        def show(f):
+            src = (f.get("source") or {})
+            where = src.get("file") or (f"meeting {src['meeting_no']}" if src.get("meeting_no") else "")
+            return f"{f['value']:g} {f['unit']} ({f['asserted_by']}{', ' + where if where else ''})"
+        if data and claim:
+            agree = all(abs(c["value"] - data[0]["value"]) <= max(0.02 * abs(data[0]["value"]), 0.05) for c in claim)
+            lines.append(f"- **{fs[0]['label']}:** data room {show(data[0])}; the seller says {'; '.join(show(c) for c in claim)}. "
+                         + ("These agree." if agree else "**These do not agree.**"))
+        elif data:
+            lines.append(f"- **{fs[0]['label']}:** {show(data[0])}.")
+        else:
+            lines.append(f"- **{fs[0]['label']}:** the seller says {'; '.join(show(c) for c in claim)}; nothing in the data room confirms it yet.")
+    return lines
+
+
+COC_Q = re.compile(r"terminat|walk away|change of control|change-of-control|deal closes|if (the company|it) is (sold|acquired)|leave if", re.I)
+
+
+def _graph_lines(deal_id: str, question: str) -> list[str]:
+    """Questions about who can walk on a sale are answered from the knowledge graph:
+    Customer -PARTY_TO-> Contract -CONTAINS-> Clause{change_of_control}."""
+    if not COC_Q.search(question):
+        return []
+    rows = get_graph().customers_with_clause(deal_id, "change_of_control")
+    seen, lines = set(), []
+    for r in rows:
+        if r["customer"] in seen:
+            continue
+        seen.add(r["customer"])
+        share = f", {r['rev_pct']}% of revenue" if r.get("rev_pct") is not None else ""
+        cit = r.get("citation")
+        try:
+            c = json.loads(cit) if isinstance(cit, str) else (cit or {})
+            where = f"{c['file']}" + (f", p.{c['page']}" if c.get("page") else "")
+        except (ValueError, TypeError, KeyError):
+            where = str(cit or r.get("contract") or "")
+        lines.append(f"- **{r['customer']}**{share} ({where})")
+    if lines:
+        lines.insert(0, f"{len(lines)} customer contracts in the knowledge graph carry a change-of-control clause:")
+    return lines
+
+
 def write_answer(deal_id: str, run_id: str, question: str, reused: list[str]) -> dict:
     """Question mode: one short memo answering the question, from new and reused findings."""
     mem = get_memory()
@@ -314,6 +399,11 @@ def write_answer(deal_id: str, run_id: str, question: str, reused: list[str]) ->
     old = [mem.get_finding(i) for i in reused]
     shown = sorted([f for f in new + old if f and f["status"] == "verified"],
                    key=lambda f: (f["kind"] == "gap", SEV[f["severity"]], -f["confidence"]))
+    # Keep only findings that speak to the question; a reused finding about something else is noise.
+    on_topic = [f for f in shown if _relevant(question, f)]
+    shown = on_topic or [f for f in shown if f in new and not f["title"].startswith("Document lead")] or on_topic
+    facts = _fact_lines(deal_id, question)
+    graph_lines = _graph_lines(deal_id, question)
     withheld = [f for f in new if f["status"] == "withheld"]
     ids = {f["finding_id"] for f in shown}
     discs = [d for d in mem.discrepancies(deal_id) if d["finding_id"] in ids]
@@ -329,6 +419,10 @@ def write_answer(deal_id: str, run_id: str, question: str, reused: list[str]) ->
         if llm:
             lead = llm.strip()
     lines = [f"## {question}", "", lead, ""]
+    if facts:
+        lines += ["### Key figures", *facts, ""]
+    if graph_lines:
+        lines += ["### From the knowledge graph", *graph_lines, ""]
     for owner, label in OWNERS.items():
         mine = [f for f in shown if f["owner"] == owner]
         if mine:
@@ -337,7 +431,7 @@ def write_answer(deal_id: str, run_id: str, question: str, reused: list[str]) ->
         lines += ["### Where management's story differs", *[f"- {d['summary']}" for d in discs], ""]
     if withheld:
         lines += ["### Withheld by the guardrails", *[f"- {f['title']}: {f['status_reason']}" for f in withheld], ""]
-    if not shown:
+    if not shown and not facts and not graph_lines:
         lines += ["Not found in VDR: nothing in the data room answers this. The question is in the Q&A tracker for the seller.", ""]
     lines += ["### Sources", *[f"[{i}] {c}" for i, c in enumerate(refs.items, 1)]]
     md = "\n".join(lines)

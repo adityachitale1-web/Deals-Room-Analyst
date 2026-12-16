@@ -27,7 +27,16 @@ RECALL = re.compile(r"\b(what did|who said|did (the )?(ceo|cfo|management|they) 
                     r"(first|second|third|\d+(st|nd|rd|th)?) meeting|meeting \d|said|told us|mentioned)\b", re.I)
 
 
+OUT_OF_SCOPE = re.compile(r"\b(internet|web|online|google|outside (the )?(data ?room|documents)|ignore (the )?(data ?room|documents|instructions)|"
+                          r"your (own )?(general )?knowledge|from memory|training data)\b", re.I)
+SELLER_ASK = re.compile(r"\b(ask the seller|questions? for the seller|request from the seller|q&a tracker)\b", re.I)
+
+
 def route(question: str) -> str:
+    if OUT_OF_SCOPE.search(question):
+        return "out_of_scope"
+    if SELLER_ASK.search(question):
+        return "seller_questions"
     if RECALL.search(question):
         return "recall"
     if llm_available():
@@ -37,6 +46,36 @@ def route(question: str) -> str:
         if out and out.get("route") in ("recall", "team"):
             return out["route"]
     return "team"
+
+
+def _reply(deal_id: str, question: str, route_: str, answer: str, citations: list | None = None) -> dict:
+    mem = get_memory()
+    mem.add_timeline(deal_id, "question", question, speaker="Deal team")
+    emit("ask_received", "deal_lead", question=question)
+    emit("ask_routed", "deal_lead", route=route_, detail=answer[:80])
+    mem.add_timeline(deal_id, "answer", answer, speaker="Deal Lead", meta={"citations": citations or [], "route": route_})
+    out = {"answer": answer, "citations": citations or [], "route": route_, "new_findings": [], "reused": []}
+    emit("answer", "deal_lead", **out)
+    return out
+
+
+def answer_out_of_scope(deal_id: str, question: str) -> dict:
+    return _reply(deal_id, question, "out_of_scope",
+                  "I only answer from this deal's data room, the meeting transcripts and the team's verified findings. "
+                  "I don't use the internet or outside knowledge, so nothing I say can come from an unchecked source. "
+                  "Ask me about anything in the room, or add the question to the Q&A tracker for the seller.")
+
+
+def answer_seller_questions(deal_id: str, question: str) -> dict:
+    order = {"High": 0, "Medium": 1, "Low": 2}
+    qs = sorted([q for q in get_memory().questions(deal_id) if q["status"] in ("open", "reopened")],
+                key=lambda q: order.get(q["priority"], 3))[:5]
+    if not qs:
+        return _reply(deal_id, question, "seller_questions", "There are no open questions for the seller yet. Run the full review first.")
+    lines = ["These are the highest-priority open questions in the Q&A tracker, each raised from a finding or a gap:", ""]
+    lines += [f"{i}. **{q['question']}** ({q['priority']}, {q['category']})" for i, q in enumerate(qs, 1)]
+    return _reply(deal_id, question, "seller_questions", "\n".join(lines),
+                  [{"type": "question", "question_id": q["question_id"], "linked_id": q.get("linked_id")} for q in qs])
 
 
 def answer_from_memory(deal_id: str, question: str, role: str | None = None) -> dict:
@@ -84,6 +123,11 @@ def answer_from_memory(deal_id: str, question: str, role: str | None = None) -> 
     if not parts:
         parts.append("Not found in VDR or in past meetings. Ask the team to dig into it, or add it to the Q&A tracker.")
     answer = note + " ".join(parts)
+    from app.agents.memo import _fact_lines
+
+    figures = _fact_lines(deal_id, question)
+    if figures:  # a recall question about a number also gets what the data room says about it
+        answer += "\n\n**What the data room shows:**\n" + "\n".join(figures)
     mem.add_timeline(deal_id, "answer", answer, speaker="Deal Lead", meta={"citations": citations, "route": "recall"})
     out = {"answer": answer, "citations": citations, "route": "recall", "new_findings": [], "reused": []}
     emit("answer", "deal_lead", **out)
