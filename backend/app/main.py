@@ -103,7 +103,8 @@ def team() -> dict:
         "legal": "Change of control, uncapped indemnities, exclusivity, MFN, auto-renewals, and local licences and regulation from the rule pack",
         "commercial": "Tests the deck's growth story against concentration, cohorts, pipeline and market benchmarks",
         "red_team": "Tests the seller's claims (CIM, accounts, meeting transcripts) against the data, and reviews the seller's answers",
-        "guardrails": "Checks every citation and re-runs every query and calculation before anything is shown",
+        "guardrails": "Checks every citation, matches every quote to its source (figures and negations intact) and re-runs every query and calculation before anything is shown",
+        "judge": "Cross-examines every High finding, assuming it is wrong; upholds, downgrades or rejects it",
     }
     from app.agents.playbook import active_checks
 
@@ -384,6 +385,15 @@ def graph(deal_id: str, kind: str = "knowledge", limit: int = 400) -> dict:
 def charts(deal_id: str) -> dict:
     _deal_or_404(deal_id)
     return chart_data(deal_id)
+
+
+@app.get("/api/deals/{deal_id}/clauses")
+def clause_register(deal_id: str) -> dict:
+    """Contract clauses the Legal agent extracted into the knowledge graph."""
+    from app.agents.clauses import register
+
+    _deal_or_404(deal_id)
+    return register()
 
 
 @app.get("/api/deals/{deal_id}/interactions")

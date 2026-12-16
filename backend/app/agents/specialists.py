@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 
+from app.agents import clauses, reader
 from app.agents.context import emit, pace
 from app.agents.playbook import BY_ID, CATEGORY, OWNERS
 from app.agents.toolbelt import ToolBelt, belt, ev_sql
@@ -26,6 +27,7 @@ from app.memory.facts import record_fact
 from app.memory.store import get_memory
 from app.rules import deal
 from app.tools.sql import SQLError, schema_text
+from app.vdr.acl import DEFAULT_ROLE
 from app.vdr.retrieval import tokenize
 
 GENERIC = {"is", "there", "any", "what", "the", "a", "an", "of", "in", "on", "to", "and", "or", "for", "how", "much",
@@ -138,6 +140,37 @@ def _clauses_to_graph(deal_id: str, f: dict, clauses: list[dict]) -> None:
         g.edge(cl, "FLAGGED_IN", g.node(deal_id, "Finding", f["finding_id"]))
 
 
+def _special_item(deal_id: str, run_id: str, owner: str, w: dict, tuid: str, role: str, so_far: list[dict]) -> list[dict]:
+    """The two model-driven work items: the open reading pass and contract clause extraction."""
+    mem = get_memory()
+    made: list[dict] = []
+    try:
+        with ToolBelt(deal_id, run_id, owner, tuid, role=role):
+            if w["check_id"] == clauses.CHECK_ID:
+                out = clauses.extract(deal_id, role)
+                mem.set_work_item_status(w["item_id"], "done")
+                emit("work_done", owner, item_id=w["item_id"],
+                     result=f"{out['clauses']} clauses from {out['contracts']} contracts written to the knowledge graph "
+                            f"({out['method']}{'; ' + str(out['unverified']) + ' unverified quotes kept out' if out['unverified'] else ''})")
+                return []
+            known = [f["title"] for f in mem.findings(deal_id) if f["run_id"] == run_id and f["owner"] == owner]
+            drafts, stats = reader.read_domain(owner, known, role)
+            for i, draft in enumerate(drafts, 1):
+                f = mem.add_finding(deal_id, run_id, {**draft, "owner": owner, "check_id": f"{reader.CHECK_ID}-{owner}-{i}",
+                                                      "category": CATEGORY[owner], "confidence": 0.5})
+                finding_node(deal_id, f, tuid)
+                made.append(f)
+                emit("finding_drafted", owner, item_id=w["item_id"], finding=mem.get_finding(f["finding_id"]))
+            mem.set_work_item_status(w["item_id"], "done" if drafts else "no_issue")
+            emit("work_done", owner, item_id=w["item_id"],
+                 result=stats.get("skipped") or (f"Read {stats['documents']} documents in {stats['pieces']} pieces: "
+                                                 f"{stats['new']} new findings, {stats['dropped_quotes']} unsupported quotes dropped"))
+    except Exception as e:  # noqa: BLE001
+        emit("work_error", owner, item_id=w["item_id"], error=str(e))
+        mem.set_work_item_status(w["item_id"], "error")
+    return made
+
+
 def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str], role: str | None = None) -> list[str]:
     mem = get_memory()
     items = [w for w in mem.work_items(deal_id) if w["item_id"] in set(item_ids)]
@@ -149,6 +182,9 @@ def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str], r
         tuid = task_node(deal_id, w)
         check = BY_ID.get(w.get("check_id") or "")
         kw = {"role": role} if role else {}
+        if w.get("check_id") in (reader.CHECK_ID, clauses.CHECK_ID):
+            created += _special_item(deal_id, run_id, owner, w, tuid, role or DEFAULT_ROLE, created)
+            continue
         try:
             with ToolBelt(deal_id, run_id, owner, tuid, **kw):
                 try:

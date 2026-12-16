@@ -2,7 +2,7 @@
 
     librarian -> deal_lead_plan -> [financial | legal | commercial in parallel, via Send] -> red_team
     red_team --(weak evidence, rework rounds left)--> [specialists rework] -> red_team        (loop 1)
-    red_team -> guardrails -> deal_lead_review
+    red_team -> guardrails -> judge -> deal_lead_review
     deal_lead_review --(missed angles, plan rounds left)--> [specialists] -> red_team ...     (loop 2)
     deal_lead_review -> deal_lead_memo -> END
 
@@ -19,7 +19,7 @@ from typing import Annotated, Any, Callable, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
-from app.agents import deal_lead, guardrails, librarian, memo, red_team, specialists
+from app.agents import deal_lead, guardrails, judge, librarian, memo, red_team, specialists
 from app.agents.context import set_context
 from app.config import get_settings
 from app.graphdb.store import get_graph
@@ -93,6 +93,12 @@ def node_guardrails(state: TeamState) -> dict:
     return {}
 
 
+def node_judge(state: TeamState) -> dict:
+    _ctx(state)
+    judge.review(state["deal_id"], state["run_id"])
+    return {}
+
+
 def node_review(state: TeamState) -> dict:
     _ctx(state)
     can = state.get("plan_round", 1) < get_settings().max_plan_rounds
@@ -148,6 +154,7 @@ def build_graph():
     g.add_node("red_team", node_red_team)
     g.add_node("rework_dispatch", node_rework_dispatch)
     g.add_node("guardrails", node_guardrails)
+    g.add_node("judge", node_judge)
     g.add_node("deal_lead_review", node_review)
     g.add_node("deal_lead_memo", node_memo)
 
@@ -157,7 +164,8 @@ def build_graph():
     g.add_edge("specialist", "red_team")
     g.add_conditional_edges("red_team", route_after_red_team, ["rework_dispatch", "guardrails"])
     g.add_conditional_edges("rework_dispatch", route_rework, ["specialist"])
-    g.add_edge("guardrails", "deal_lead_review")
+    g.add_edge("guardrails", "judge")
+    g.add_edge("judge", "deal_lead_review")
     g.add_conditional_edges("deal_lead_review", route_after_review, ["specialist", "deal_lead_memo"])
     g.add_edge("deal_lead_memo", END)
     return g.compile()

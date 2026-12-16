@@ -345,7 +345,7 @@ with tabs[1]:
         chart = (edge_layer + head_layer + node_layer + halo + text_layer + count_layer).properties(
             width=W, height=H + 30).configure_view(strokeWidth=0)
         st.altair_chart(chart, width="content")
-        st.caption("Agents: dark = Deal Lead, green = Librarian, blue = specialists, orange = Red Team and Guardrails.")
+        st.caption("Agents: dark = Deal Lead, green = Librarian, blue = specialists, orange = Red Team, Guardrails and Judge.")
         st.caption(f"{ia['total']} handoffs between {len(ia['nodes'])} agents. The number inside each agent is how many "
                    "actions it logged (tool calls and events). The same links are written to the context graph as "
                    "INTERACTS_WITH edges" + (" in Neo4j." if get_graph().subgraph(DEAL, "context", 1).get("backend") == "neo4j" else "."))
@@ -469,6 +469,20 @@ with tabs[7]:
                                    for k, c in v["columns"].items()]), hide_index=True, width="stretch")
     if m.get("missing_datasets"):
         st.caption("Not in this room: " + ", ".join((m.get("dataset_labels") or {}).get(x, x) for x in m["missing_datasets"]))
+    from app.agents.clauses import register as clause_register
+
+    reg = clause_register()
+    st.markdown("**Contract clauses extracted into the knowledge graph** (Legal & Contract Risk agent)")
+    if reg["clauses"]:
+        st.caption(f"{sum(1 for c in reg['clauses'] if c['verified'])} verified clauses from {reg['contracts']} contracts, "
+                   f"extracted by {'the model, with patterns filling gaps' if reg['method'] == 'model' else 'sentence patterns (add a model key for full extraction)'}. "
+                   "Unverified quotes are kept out of the graph.")
+        st.dataframe(pd.DataFrame([{"Contract": c["file"], "Counterparty": c.get("counterparty"), "Clause": c["clause"],
+                                    "Effect": c.get("effect") or "", "Detail": c.get("detail") or "", "Page": c.get("page"),
+                                    "Quote": c["quote"], "Verified": "yes" if c["verified"] else "no: " + str(c["check"])}
+                                   for c in reg["clauses"]]), hide_index=True, width="stretch")
+    else:
+        st.caption("Run the full review to extract clauses.")
 
 # ------------------------------------------------------------------ memo and audit
 with tabs[8]:

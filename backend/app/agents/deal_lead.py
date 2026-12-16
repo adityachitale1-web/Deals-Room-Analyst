@@ -95,17 +95,29 @@ def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str 
     reused: list[str] = []
     if not question:
         emit("agent_status", AGENT, status="working", detail="Drafting the full due-diligence work plan")
+        from app.agents import clauses, reader
+        if "legal" in OWNERS:  # clause register first, so the graph is ready for the clause checks
+            w = mem.add_work_item(deal_id, run_id, "legal", clauses.TITLE, clauses.CHECK_ID, "plan", 1)
+            task_node(deal_id, w)
+            assignments["legal"].append(w["item_id"])
         for c in opening_plan():
             w = mem.add_work_item(deal_id, run_id, c.owner, c.title, c.id, "plan", 1)
             task_node(deal_id, w)
             assignments[c.owner].append(w["item_id"])
+        if llm_available():  # open reading pass last, so it knows what the checklist already found
+            for o in OWNERS:
+                w = mem.add_work_item(deal_id, run_id, o, reader.TITLE.format(domain=reader.DOMAIN[o]), reader.CHECK_ID, "plan", 1)
+                task_node(deal_id, w)
+                assignments[o].append(w["item_id"])
         from app.rules import deal
         d = deal()
         rationale = (f"{d['pack_names']['deal_type']} playbook ({len(opening_plan())} checks"
                      + (f", including {d['pack_names']['jurisdiction']} rules" if d["jurisdiction"] != "generic" else "")
                      + (f" and {d['pack_names']['sector']} metrics" if d['pack_names'].get('sector') else "")
                      + "): test earnings quality, contract risk and the commercial story in parallel, then challenge "
-                       "every number against what the seller has claimed.")
+                       "every number against what the seller has claimed."
+                     + (" Each specialist then reads its documents for issues the checklist does not cover."
+                        if llm_available() else " (Open reading pass off: no model key.)"))
     else:
         emit("agent_status", AGENT, status="working", detail="Breaking the question into sub-tasks")
         plan = decompose(question)

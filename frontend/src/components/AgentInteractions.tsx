@@ -108,7 +108,7 @@ export function AgentInteractions({ deal, version }: { deal: string; version: nu
           );
         })}
       </svg>
-      <div className="muted small">{d.total} handoffs between {d.nodes.length} agents. The number inside each agent is how many actions it logged. Agents: dark = Deal Lead, green = Librarian, blue = specialists, orange = Red Team and Guardrails. The same links are written to the context graph as INTERACTS_WITH edges.</div>
+      <div className="muted small">{d.total} handoffs between {d.nodes.length} agents. The number inside each agent is how many actions it logged. Agents: dark = Deal Lead, green = Librarian, blue = specialists, orange = Red Team, Guardrails and Judge. The same links are written to the context graph as INTERACTS_WITH edges.</div>
     </div>
   );
 }

@@ -5,7 +5,8 @@ export const AGENTS: Record<string, { name: string; short: string; role: string 
   legal: { name: "Legal & Contract Risk", short: "LC", role: "CoC, indemnities, licences, local regulation" },
   commercial: { name: "Commercial & Market", short: "CM", role: "CIM vs concentration, cohorts, market" },
   red_team: { name: "Red Team", short: "RT", role: "Tests the seller's claims and answers" },
-  guardrails: { name: "Guardrails", short: "GR", role: "Citations, re-runs, versions" },
+  guardrails: { name: "Guardrails", short: "GR", role: "Citations, quote checks, re-runs" },
+  judge: { name: "Judge", short: "JG", role: "Cross-examines High findings" },
 };
 
 export const SPECIALISTS = [
@@ -20,6 +21,7 @@ export const KIND_LABEL: Record<string, string> = {
   contradiction: "Contradiction",
   weak_evidence: "Weak evidence",
   missed_angle: "Missed angle",
+  judge: "Judge",
   question: "IC question",
 };
 

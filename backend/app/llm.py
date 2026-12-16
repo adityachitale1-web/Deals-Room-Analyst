@@ -33,11 +33,22 @@ def _client() -> Any | None:
     return OpenAI(api_key=s.openai_api_key, timeout=s.llm_timeout_s)
 
 
+_FAKE: "Any | None" = None  # tests plug in a scripted model here
+
+
+def set_fake_llm(fn: "Any | None") -> None:
+    """Route ask_json through `fn(system, user) -> dict | None` (tests). None restores the real client."""
+    global _FAKE
+    _FAKE = fn
+
+
 def llm_available() -> bool:
-    return _client() is not None
+    return _FAKE is not None or _client() is not None
 
 
 def ask_json(system: str, user: str) -> dict | None:
+    if _FAKE is not None:
+        return _FAKE(system, user)
     client = _client()
     if client is None:
         return None
@@ -57,6 +68,9 @@ def ask_json(system: str, user: str) -> dict | None:
 
 
 def ask_text(system: str, user: str) -> str | None:
+    if _FAKE is not None:
+        out = _FAKE(system, user)
+        return out.get("text") if isinstance(out, dict) else None
     client = _client()
     if client is None:
         return None

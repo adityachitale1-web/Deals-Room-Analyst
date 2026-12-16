@@ -11,13 +11,18 @@ before a person sees it:
      rows; every calculation is recomputed from its inputs.
   3. Versions. A citation to a superseded or duplicate document is flagged
      unless the finding is explicitly about versions.
-  4. Confidence. Scored from the number and independence of sources and
+  4. Quote fidelity. Every quote is matched against the cited document; a close match passes
+     only if its figures and negations are intact. Quotes that fail are removed; a finding left
+     without a citable source is withheld. Model-written claims must use only figures that
+     appear in their evidence.
+  5. Confidence. Scored from the number and independence of sources and
      the outcome of the Red Team's challenges.
 """
 from __future__ import annotations
 
 from app.agents.context import emit, pace
 from app.agents.trace import finding_node
+from app.agents.verify import claim_numbers, clear_cache, quote_check
 from app.graphdb.store import get_graph
 from app.memory.store import get_memory
 from app.tools import calc as calc_mod
@@ -82,9 +87,19 @@ def check(deal_id: str, run_id: str) -> dict:
     debates = mem.debates(deal_id)
     stale = _stale_files()
     counts = {"passed": 0, "withheld": 0, "warnings": 0}
+    clear_cache()
     for f in todo:
         pace()
         ev = f["evidence"]
+        checked = [(e, quote_check(e)) for e in ev]
+        bad_quotes = [(e, c) for e, c in checked if not c["ok"]]
+        close = sum(1 for _, c in checked if c["ok"] and c["how"] == "close")
+        verbatim = sum(1 for _, c in checked if c["how"] == "verbatim")
+        if bad_quotes:
+            ev = [e for e, c in checked if c["ok"]]
+            f = mem.update_finding(f["finding_id"], evidence=ev)
+        model_written = str(f["check_id"]).startswith(("READ", "ADHOC"))
+        loose = claim_numbers(f) if model_written else []
         uncited = [e for e in ev if not _cited(e)]
         sql_ev = [e for e in ev if e.get("type") == "sql"]
         calc_ev = [e for e in ev if e.get("type") == "calc"]
@@ -97,8 +112,14 @@ def check(deal_id: str, run_id: str) -> dict:
                          (d["outcome"] or "").startswith("unresolved") for d in debates)
         conf = _confidence(f, contradicted, reproduced and bool(sql_ev or calc_ev), unresolved)
         notes = []
-        if not ev or len(uncited) == len(ev):
+        if bad_quotes and (not ev or len(uncited) == len(ev)):
+            status, reason = "withheld", ("Quote check failed: " + "; ".join(c["detail"] for _, c in bad_quotes[:2])
+                                          + ". Withheld rather than shown with a source that does not say this.")
+        elif not ev or len(uncited) == len(ev):
             status, reason = "withheld", "No citable evidence: withheld rather than shown without a source."
+        elif loose:
+            status, reason = "withheld", (f"The claim uses figures ({', '.join(loose[:4])}) that are not in any cited "
+                                          "source or calculation.")
         elif (sql_ev or calc_ev) and not reproduced:
             status, reason = "withheld", "A query or calculation did not reproduce on re-run."
         else:
@@ -110,6 +131,10 @@ def check(deal_id: str, run_id: str) -> dict:
             n_cite = len([e for e in ev if e.get("file")])
             if n_cite:
                 notes.append(f"{n_cite} pinpoint citations")
+            if verbatim or close:
+                notes.append(f"{verbatim + close} quotes matched to the source" + (f" ({close} close, figures intact)" if close else ""))
+            if bad_quotes:
+                notes.append(f"{len(bad_quotes)} quotes removed (did not match the source)")
             if contradicted:
                 notes.append("held up against the seller's own statements")
             if old:

@@ -72,7 +72,25 @@ plan in a 14% market; and a 9-11x ARR anchor against 6.5x peers.
 | **Legal & Contract Risk** | Change of control, uncapped indemnities, exclusivity, most-favoured-customer pricing, auto-renewals, executive payouts, transaction-document versions, and local licensing and labour rules from the country pack. |
 | **Commercial & Market** | Tests the CIM's growth story against concentration, cohorts, pipeline, renewals and market benchmarks; queries the knowledge graph for revenue exposed to change-of-control rights. |
 | **Red Team (skeptic)** | Extracts every claim the seller made (CIM, QoE summary, tax paper, accounts, meeting transcripts) into the fact store, challenges findings that rest on one document, raises missed angles, and reviews the seller's answers. |
-| **Guardrails** (a gate, not an agent) | Withholds any finding without a pinpoint citation; re-runs every SQL query and recomputes every calculation; flags citations to superseded files. |
+| **Guardrails** (a gate, not an agent) | Withholds any finding without a pinpoint citation; matches every quote to its source (a close match passes only if its figures and negations are intact); withholds model-written claims that use a figure no source contains; re-runs every SQL query and recomputes every calculation; flags citations to superseded files. |
+| **Judge** | Cross-examines every High finding that passed the Guardrails, starting from the assumption that it is wrong. With a model it reads each quote in its surrounding source text and upholds, downgrades or rejects the finding; offline, a High finding must rest on a recomputed figure, two independent documents or a contradiction of the seller, or it is rated Medium. It can never raise a severity or change a number. |
+
+### How the specialists find issues
+
+1. **The playbook (always).** About 40 deterministic checks per deal type, country and sector: SQL over the
+   mapped spreadsheets, formula checks, clause patterns, calculations. This is the floor and runs with or without a model.
+2. **The open reading pass (with a model).** After its checks, each specialist reads every document in its own
+   domain in pieces of about 9,000 characters and reports material issues the checklist did not cover, each with
+   verbatim quotes. Quotes are checked against the source as they arrive, findings from different pieces are
+   merged, and the model settles any severity disagreement. Drafts then go through the Red Team, the Guardrails and
+   the Judge like every other finding.
+3. **Clause extraction into the knowledge graph (always; best with a model).** The Legal agent extracts change of
+   control (with its effect: termination right, consent, acceleration, payout), assignment, termination for
+   convenience, liability caps, uncapped indemnities, exclusivity, MFN, auto-renewal, governing law and term from
+   every contract. Each clause carries a checked quote and a page; unverified quotes stay out of the graph. The
+   register is in the Data room tab.
+
+Set `OPENAI_API_KEY` (locally in `backend/.env`, on Streamlit in the app's Secrets) to turn on the model-driven parts.
 
 The team runs as a LangGraph graph with two capped feedback loops: the Red Team sends weak findings back for
 rework, and the Deal Lead turns missed angles into a second plan round.
@@ -80,7 +98,7 @@ rework, and the Deal Lead turns missed angles into a second plan round.
 ```
 librarian → deal_lead_plan → [financial | legal | commercial in parallel] → red_team
 red_team ─(weak evidence)→ specialists rework → red_team                    (loop 1)
-red_team → guardrails → deal_lead_review ─(missed angles)→ specialists → …   (loop 2)
+red_team → guardrails → judge → deal_lead_review ─(missed angles)→ specialists → …   (loop 2)
 deal_lead_review → deal_lead_memo (IC memo, or the answer to a question)
 ```
 

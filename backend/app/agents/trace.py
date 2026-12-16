@@ -25,6 +25,7 @@ AGENT_NAMES = {
     "commercial": "Commercial & Market Agent",
     "red_team": "Red Team (skeptic)",
     "guardrails": "Guardrails",
+    "judge": "Judge",
 }
 
 

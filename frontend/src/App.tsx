@@ -9,6 +9,7 @@ import { AuditTrail, DataRoom, Markdown, RulesPanel, SellerQA } from "./componen
 import { ScoreGauge } from "./components/ScoreGauge";
 import { TooltipProvider } from "./components/Tooltip";
 import { AgentInteractions } from "./components/AgentInteractions";
+import { ClauseTable } from "./components/Clauses";
 import { AGENTS, KIND_LABEL, ROLES } from "./meta";
 import type { ActiveDeal, AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
 
@@ -38,6 +39,10 @@ function describe(e: AgentEvent): string | null {
     case "finding_updated": return `Re-checked: ${e.before} → ${e.finding.title}`;
     case "answer_reviewed": return `${{ closed: "✓ Closed", reopened: "✕ Reopened", partial: "◐ Partly answered", needs_evidence: "! Needs evidence" }[e.outcome as string] || e.outcome}: ${e.reason}`;
     case "run_failed": return `Run failed: ${e.error}`;
+    case "judge_verdict": return `⚖ ${{ upheld: "Upheld", downgrade: "Downgraded", reject: "Rejected" }[e.verdict as string] || e.verdict}: ${e.finding.title}. ${e.reason}`;
+    case "reading": return `Reading ${e.documents} documents in ${e.pieces} pieces for issues the checklist does not cover`;
+    case "extracting_clauses": return `Extracting clauses from ${e.contracts} contracts (${e.method})`;
+    case "work_done": return e.result;
     default: return null;
   }
 }
@@ -218,7 +223,7 @@ export default function App() {
           {tab === "Seller Q&A" && <SellerQA deal={DEAL} version={version} busy={running} onLoadRound={() => seller()} onSend={(a) => seller(a)} onOpenFinding={openById} />}
           {tab === "Local rules" && <RulesPanel findings={verified} onOpen={setOpen} />}
           {tab === "Knowledge graph" && <GraphView deal={DEAL} version={version} />}
-          {tab === "Data room" && <DataRoom role={role} triage={snap?.triage ?? null} />}
+          {tab === "Data room" && <><DataRoom role={role} triage={snap?.triage ?? null} /><ClauseTable deal={DEAL} version={version} /></>}
           {tab === "Memo" && (
             <div className="card">
               <div className="card-head"><h3>Investment committee memo</h3>{snap?.memo && <a className="btn" href={`/api/deals/${DEAL}/memo.md`} download>Download .md</a>}</div>

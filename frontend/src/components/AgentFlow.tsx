@@ -9,8 +9,9 @@ const POS: Record<string, [number, number]> = {
   financial: [40, 140],
   legal: [315, 140],
   commercial: [590, 140],
-  red_team: [178, 262],
-  guardrails: [452, 262],
+  red_team: [100, 262],
+  guardrails: [345, 262],
+  judge: [590, 262],
 };
 
 function Node({ id, st }: { id: string; st: AgentState }) {
@@ -19,7 +20,7 @@ function Node({ id, st }: { id: string; st: AgentState }) {
   const text = st.detail || a.role;
   const detail = text.length > 31 ? text.slice(0, 30) + "…" : text;
   return (
-    <g className={`node ${st.status} ${id === "guardrails" ? "gate" : ""}`} transform={`translate(${x},${y})`}>
+    <g className={`node ${st.status} ${id === "guardrails" || id === "judge" ? "gate" : ""}`} transform={`translate(${x},${y})`}>
       <title>{`${a.name}: ${text}`}</title>
       <rect width={W} height={H} rx="10" />
       <circle className="pulse" cx={W - 12} cy={12} r={st.status === "working" ? 5 : 0} />
@@ -46,7 +47,7 @@ export function AgentFlow({ agents, reworkRounds, planRounds }: {
     <div className="card flow">
       <h3>The analyst team, live</h3>
       <div className="sub">
-        Six agents and a guardrail gate, sharing one deal memory and two graphs. Orange dashes: Red Team rework loop
+        Six agents, a guardrail gate and a Judge for High findings, sharing one deal memory and two graphs. Orange dashes: Red Team rework loop
         ({reworkRounds} round{reworkRounds === 1 ? "" : "s"}). Blue dashes: Deal Lead gap loop ({planRounds} plan round{planRounds === 1 ? "" : "s"}).
       </div>
       <svg viewBox="0 0 800 330" role="img" aria-label="Agent flow diagram">
@@ -61,7 +62,8 @@ export function AgentFlow({ agents, reworkRounds, planRounds }: {
         <path className="edge" d={`M ${pt("red_team", "r")[0]} ${pt("red_team", "r")[1]} L ${pt("guardrails", "l")[0]} ${pt("guardrails", "l")[1]}`} markerEnd="url(#arrow)" />
         <path className="edge loop" d={`M ${POS.red_team[0]} ${POS.red_team[1] + 30} C 60 310, 20 250, ${POS.financial[0] + 30} ${POS.financial[1] + H}`} markerEnd="url(#arrow)" />
         <text className="edge-label" x="12" y="322">rework: weak evidence</text>
-        <path className="edge loop gap" d={`M ${POS.guardrails[0] + W} ${POS.guardrails[1] + 26} C 795 290, 795 50, ${POS.deal_lead[0] + W} ${POS.deal_lead[1] + 26}`} markerEnd="url(#arrow)" />
+        <path className="edge" d={`M ${pt("guardrails", "r")[0]} ${pt("guardrails", "r")[1]} L ${pt("judge", "l")[0]} ${pt("judge", "l")[1]}`} markerEnd="url(#arrow)" />
+        <path className="edge loop gap" d={`M ${POS.judge[0] + W} ${POS.judge[1] + 26} C 795 290, 795 50, ${POS.deal_lead[0] + W} ${POS.deal_lead[1] + 26}`} markerEnd="url(#arrow)" />
         <text className="edge-label" x="640" y="322">memo, or gaps → new work</text>
         <text className="edge-label" x="210" y="15">triage + knowledge graph</text>
         {Object.keys(POS).map((id) => <Node key={id} id={id} st={agents[id] || { status: "idle" }} />)}
