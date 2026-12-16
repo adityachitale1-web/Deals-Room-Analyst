@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     neo4j_uri: str = ""
     neo4j_username: str = "neo4j"
     neo4j_password: str = ""
+    neo4j_database: str = ""  # optional; Aura uses the instance id
 
     data_dir: Path = REPO_ROOT / "data"
     work_dir: Path = REPO_ROOT / ".work"  # generated DuckDB files live here (git-ignored)

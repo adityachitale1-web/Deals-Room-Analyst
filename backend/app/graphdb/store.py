@@ -37,42 +37,84 @@ def node_id(label: str, key: str) -> str:
 
 
 class _Neo4j:
-    def __init__(self, uri: str, user: str, password: str):
-        from neo4j import GraphDatabase
+    """Neo4j over Bolt, or over the HTTPS Query API when Bolt's port is unreachable
+    (corporate proxies and some sandboxes only let HTTPS out). Same Cypher either way."""
 
-        self.driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=8, max_transaction_retry_time=5)
-        self.driver.verify_connectivity()
-        with self.driver.session() as s:
-            s.run("CREATE CONSTRAINT node_uid IF NOT EXISTS FOR (n:Node) REQUIRE n.uid IS UNIQUE")
+    def __init__(self, uri: str, user: str, password: str, database: str = ""):
+        self.driver = None
+        self.http = None
+        self.transport = "bolt"
+        try:
+            from neo4j import GraphDatabase
+
+            self.driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=8, max_transaction_retry_time=5)
+            self.driver.verify_connectivity()
+        except Exception as bolt_err:  # noqa: BLE001
+            if self.driver:
+                self.driver.close()
+                self.driver = None
+            self._connect_http(uri, user, password, database, bolt_err)
+        self._run("CREATE CONSTRAINT node_uid IF NOT EXISTS FOR (n:Node) REQUIRE n.uid IS UNIQUE")
+
+    def _connect_http(self, uri: str, user: str, password: str, database: str, bolt_err: Exception) -> None:
+        import os
+        from urllib.parse import urlparse
+
+        import httpx
+
+        host = urlparse(uri).hostname
+        verify = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE") or True
+        self.http = httpx.Client(auth=(user, password), timeout=30, verify=verify)
+        # Aura names the database after the instance id; self-managed servers use "neo4j".
+        for db in [d for d in (database, (host or "").split(".")[0], user, "neo4j") if d]:
+            url = f"https://{host}/db/{db}/query/v2"
+            r = self.http.post(url, json={"statement": "RETURN 1"})
+            if r.status_code in (200, 202):
+                self.url, self.transport = url, "https"
+                log.info("Bolt unavailable (%s); using the Neo4j HTTPS Query API at %s", type(bolt_err).__name__, url)
+                return
+        raise RuntimeError(f"Neo4j unreachable over Bolt ({bolt_err}) and HTTPS (last status {r.status_code})")
+
+    def _run(self, cypher: str, **params) -> list[dict]:
+        if self.driver:
+            with self.driver.session() as s:
+                return [r.data() for r in s.run(cypher, **params)]
+        r = self.http.post(self.url, json={"statement": cypher, "parameters": params})
+        body = r.json()
+        if r.status_code not in (200, 202) or body.get("errors"):
+            raise RuntimeError(f"Neo4j query failed: {body.get('errors') or r.status_code}")
+        data = body.get("data") or {}
+        return [dict(zip(data.get("fields", []), row)) for row in data.get("values", [])]
 
     def merge_nodes(self, rows: list[dict]) -> None:
         by_label: dict[str, list[dict]] = {}
         for r in rows:
             by_label.setdefault(r["label"], []).append(r)
-        with self.driver.session() as s:
-            for label, items in by_label.items():
-                s.run(f"UNWIND $rows AS r MERGE (n:Node {{uid: r.uid}}) SET n:`{label}`, n += r.props",
-                      rows=[{"uid": i["uid"], "props": i["props"]} for i in items])
+        for label, items in by_label.items():
+            for i in range(0, len(items), 500):
+                self._run(f"UNWIND $rows AS r MERGE (n:Node {{uid: r.uid}}) SET n:`{label}`, n += r.props",
+                          rows=[{"uid": x["uid"], "props": x["props"]} for x in items[i:i + 500]])
 
     def merge_edges(self, rows: list[dict]) -> None:
         by_rel: dict[str, list[dict]] = {}
         for r in rows:
             by_rel.setdefault(r["rel"], []).append(r)
-        with self.driver.session() as s:
-            for rel, items in by_rel.items():
-                s.run(f"UNWIND $rows AS r MATCH (a:Node {{uid: r.src}}), (b:Node {{uid: r.dst}}) "
-                      f"MERGE (a)-[e:`{rel}`]->(b) SET e += r.props", rows=items)
+        for rel, items in by_rel.items():
+            for i in range(0, len(items), 500):
+                self._run(f"UNWIND $rows AS r MATCH (a:Node {{uid: r.src}}), (b:Node {{uid: r.dst}}) "
+                          f"MERGE (a)-[e:`{rel}`]->(b) SET e += r.props", rows=items[i:i + 500])
 
     def query(self, cypher: str, **params) -> list[dict]:
-        with self.driver.session() as s:
-            return [r.data() for r in s.run(cypher, **params)]
+        return self._run(cypher, **params)
 
     def clear_deal(self, deal_id: str) -> None:
-        with self.driver.session() as s:
-            s.run("MATCH (n:Node {deal_id: $d}) DETACH DELETE n", d=deal_id)
+        self._run("MATCH (n:Node {deal_id: $d}) DETACH DELETE n", d=deal_id)
 
     def close(self):
-        self.driver.close()
+        if self.driver:
+            self.driver.close()
+        if self.http:
+            self.http.close()
 
 
 def _clean(props: dict) -> dict:
@@ -110,7 +152,7 @@ class DealGraph:
         if self._neo is None and time.time() - self._last_try > 30:
             self._last_try = time.time()
             try:
-                self._neo = _Neo4j(s.neo4j_uri, s.neo4j_username, s.neo4j_password)
+                self._neo = _Neo4j(s.neo4j_uri, s.neo4j_username, s.neo4j_password, s.neo4j_database)
                 self._neo_error = None
                 log.info("Connected to Neo4j at %s", s.neo4j_uri)
             except Exception as e:  # noqa: BLE001
@@ -120,7 +162,7 @@ class DealGraph:
 
     def status(self) -> dict:
         neo = self._connect()
-        return {"backend": "neo4j" if neo else "local", "neo4j_error": None if neo else self._neo_error,
+        return {"backend": "neo4j" if neo else "local", "transport": neo.transport if neo else None, "neo4j_error": None if neo else self._neo_error,
                 "nodes": self.g.number_of_nodes(), "edges": self.g.number_of_edges()}
 
     # ------------------------------------------------------------ persistence (local copy in DuckDB)

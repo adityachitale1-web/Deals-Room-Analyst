@@ -53,8 +53,7 @@ class ToolBelt:
         return self
 
     def __exit__(self, *exc):
-        _belt.reset(self._tok)
-        get_graph().flush()
+        _belt.reset(self._tok)  # graph writes are flushed once per agent step, not per tool call
 
     def _log(self, tool: str, inputs: dict, outputs: dict, docs: list[dict]) -> str:
         entry = get_memory().append_audit(self.deal_id, self.run_id, self.agent, tool, inputs, outputs,

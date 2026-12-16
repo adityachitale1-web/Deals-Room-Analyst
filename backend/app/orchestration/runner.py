@@ -63,6 +63,7 @@ def active_run(deal_id: str) -> Run | None:
 
 def _invoke(run: Run, state: dict) -> None:
     TEAM_GRAPH.invoke({"deal_id": run.deal_id, "run_id": run.run_id, "drafted": [], **state}, {"recursion_limit": 80})
+    get_graph().flush()
 
 
 def start_run(deal_id: str, *, role: str | None = None, background: bool = True) -> Run:

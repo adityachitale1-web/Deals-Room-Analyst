@@ -52,7 +52,8 @@ deal_lead_review → deal_lead_memo (IC memo, or the answer to a question)
   counterparties, facts and the discrepancies between them (`CONTRADICTS`).
 - **Context graph:** runs, tasks, agents, tool calls, findings, Red Team challenges and memo lines, with the
   document versions each step read. Any memo sentence can be traced back to the tools and files behind it.
-- Both graphs live in **Neo4j** when `NEO4J_URI` is set, and in a local store otherwise (mirrored to DuckDB, so a
+- Both graphs live in **Neo4j** when `NEO4J_URI` is set (over Bolt, or over Neo4j's HTTPS Query API when a
+  firewall blocks Bolt's port 7687), and in a local store otherwise (mirrored to DuckDB, so a
   deleted Aura instance can be rebuilt with `python -m app.graphdb.sync`).
 
 ## Trust and guardrails
