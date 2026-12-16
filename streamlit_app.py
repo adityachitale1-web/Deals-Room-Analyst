@@ -59,16 +59,51 @@ BLUE, ORANGE, GREEN, GOLD, GREY, RED = "#257de0", "#f47230", "#00b894", "#f2a600
 SEV = {"High": "🔴", "Medium": "🟠", "Low": "⚪"}
 
 
-@st.cache_resource(show_spinner="Starting up: indexing the data room (first visit only)…")
-def _boot() -> str:
-    """Index the open deal once per server process."""
-    from app.agents.seller_qa import reset_uploads
+@st.cache_resource(show_spinner=False)
+def _boot_state() -> dict:
+    """Shared by every session in this server process: whether the deal is indexed, and how long each step took."""
+    import threading
 
-    workspace.activate(deal()["deal_id"])
-    reset_uploads()
-    return deal()["deal_id"]
+    return {"done": False, "lock": threading.Lock(), "steps": []}
 
 
+def _timed(fn, limit_s: float):
+    """Run fn in a worker thread; return (finished, seconds). A step that overruns is left running in the background."""
+    import threading
+
+    t = time.time()
+    th = threading.Thread(target=fn, daemon=True)
+    th.start()
+    th.join(limit_s)
+    return not th.is_alive(), round(time.time() - t, 1)
+
+
+def _boot() -> None:
+    """Index the open deal once per server process, showing each step so a slow start is visible."""
+    S = _boot_state()
+    if S["done"]:
+        return
+    box = st.status("Starting up (first visit only)…", expanded=True)
+    with S["lock"]:
+        if not S["done"]:
+            from app.agents.seller_qa import reset_uploads
+
+            box.write("Connecting to the graph database (Neo4j)…")
+            ok, sec = _timed(lambda: get_graph().status(), 40)
+            S["steps"].append(("Neo4j", sec, ok))
+            print(f"[boot] neo4j {'ok' if ok else 'TIMED OUT'} in {sec}s", flush=True)
+            box.write(f"Graph database: {'connected' if ok and get_graph()._neo else 'using the local graph'} ({sec}s)")
+            box.write("Indexing the data room…")
+            t = time.time()
+            workspace.activate(deal()["deal_id"])
+            reset_uploads()
+            S["steps"].append(("Index", round(time.time() - t, 1), True))
+            print(f"[boot] indexed in {round(time.time() - t, 1)}s", flush=True)
+            S["done"] = True
+    box.update(label="Ready", state="complete", expanded=False)
+
+
+print("[boot] script start", flush=True)
 _boot()
 D = deal()
 DEAL = D["deal_id"]

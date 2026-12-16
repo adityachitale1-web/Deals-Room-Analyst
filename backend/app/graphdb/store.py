@@ -32,6 +32,9 @@ KNOWLEDGE = {"Company", "Subsidiary", "Customer", "Supplier", "Lender", "Landlor
 CONTEXT = {"Question", "Task", "AgentRun", "ToolCall", "Finding", "Challenge", "MemoLine", "Agent"}
 
 
+QUERY_TIMEOUT_S = 30
+
+
 def node_id(label: str, key: str) -> str:
     return f"{label}:{key}"
 
@@ -47,7 +50,8 @@ class _Neo4j:
         try:
             from neo4j import GraphDatabase
 
-            self.driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=8, max_transaction_retry_time=5)
+            self.driver = GraphDatabase.driver(uri, auth=(user, password), connection_timeout=8, max_transaction_retry_time=5,
+                                               connection_acquisition_timeout=15)
             self.driver.verify_connectivity()
         except Exception as bolt_err:  # noqa: BLE001
             if self.driver:
@@ -77,8 +81,10 @@ class _Neo4j:
 
     def _run(self, cypher: str, **params) -> list[dict]:
         if self.driver:
-            with self.driver.session() as s:
-                return [r.data() for r in s.run(cypher, **params)]
+            from neo4j import Query
+
+            with self.driver.session() as s:  # every query has a time limit, so a slow instance can't hang the app
+                return [r.data() for r in s.run(Query(cypher, timeout=QUERY_TIMEOUT_S), **params)]
         r = self.http.post(self.url, json={"statement": cypher, "parameters": params})
         body = r.json()
         if r.status_code not in (200, 202) or body.get("errors"):
@@ -149,7 +155,12 @@ class DealGraph:
         if not (s.neo4j_uri and s.neo4j_password):
             self._neo_error = "NEO4J_URI not set"
             return None
-        with _CONNECT_LOCK:  # concurrent callers wait for one connection attempt instead of seeing "local"
+        # Concurrent callers wait briefly for one connection attempt; if it is slow they carry on with the local graph
+        # instead of blocking the page.
+        if not _CONNECT_LOCK.acquire(timeout=25):
+            self._neo_error = self._neo_error or "Neo4j connection still being attempted"
+            return self._neo
+        try:
             if self._neo is None and time.time() - self._last_try > 30:
                 self._last_try = time.time()
                 try:
@@ -159,6 +170,8 @@ class DealGraph:
                 except Exception as e:  # noqa: BLE001
                     self._neo_error = f"{type(e).__name__}: {e}"[:300]
                     log.warning("Neo4j unavailable, using local graph: %s", self._neo_error)
+        finally:
+            _CONNECT_LOCK.release()
         return self._neo
 
     def status(self) -> dict:
