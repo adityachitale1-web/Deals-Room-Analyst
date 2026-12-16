@@ -17,7 +17,8 @@ import json
 import re
 
 from app.agents.context import emit
-from app.llm import ask_json, ask_text, llm_available
+from app.agents.verify import ask_grounded
+from app.llm import ask_json, llm_available
 from app.memory.history import search_deal_history
 from app.memory.store import get_memory
 from app.vdr import retrieval
@@ -72,8 +73,8 @@ def answer_from_memory(deal_id: str, question: str, role: str | None = None) -> 
                 parts.append(f"The Red Team challenged this: {d['message']}")
                 break
     if llm_available() and (meetings or docs.get("found")):
-        text = ask_text("You are the Deal Lead. Answer in at most 5 plain-English sentences using ONLY the context, citing "
-                        "[Meeting N] or [file p.N] inline. If the Red Team challenged a statement, say so.",
+        text = ask_grounded("You are the Deal Lead. Answer in at most 5 plain-English sentences, citing "
+                            "[Meeting N] or [file p.N] inline. If the Red Team challenged a statement, say so.",
                         json.dumps({"question": question, "context": citations, "challenges": parts}))
         if text:
             parts = [text.strip()]

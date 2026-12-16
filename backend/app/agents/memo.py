@@ -17,7 +17,8 @@ import json
 from app.agents.context import emit, pace
 from app.agents.playbook import CATEGORY, OWNERS, find_in, question_for
 from app.graphdb.store import get_graph
-from app.llm import ask_text, llm_available
+from app.agents.verify import ask_grounded
+from app.llm import llm_available
 from app.memory.store import get_memory
 from app.rules import deal, money, rules
 from app.tools.calc import calc
@@ -219,10 +220,10 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
                     f"in management's bridge, which at the multiple implied by the latest draft is worth about "
                     f"{money(px['value_on_diligence_ebitda'], 0)} against {money(px['price'], 0)} on the table.")
     if llm_available():
-        llm = ask_text(
+        llm = ask_grounded(
             "You are an associate at a private equity fund writing the executive summary of an investment committee memo "
             f"on a {deal()['pack_names']['deal_type'].lower()} ({deal()['pack_names']['jurisdiction']}). One paragraph of 4 to 5 plain-English sentences for readers new to private equity. Use only the "
-            "facts given; add no numbers that are not in them.",
+            "facts given.",
             json.dumps({"target": deal_row.get("target"), "score": score, "recommendation": rec, "price": px and {
                 k: v for k, v in px.items() if k != "calcs"}, "high_risks": [f["title"] + ": " + f["claim"] for f in risks if f["severity"] == "High"],
                 "discrepancies": [d["summary"] for d in discs], "strengths": [f["claim"] for f in strengths]}))
@@ -320,9 +321,9 @@ def write_answer(deal_id: str, run_id: str, question: str, reused: list[str]) ->
     lead = (f"The team looked at this through {len({f['owner'] for f in shown})} specialists"
             + (f", reusing {len(reused)} verified findings from shared memory" if reused else "") + ".")
     if llm_available() and shown:
-        llm = ask_text(
-            "You are the Deal Lead answering a question from the deal team. Answer in 3 to 5 plain-English sentences using "
-            "ONLY the findings given; add no numbers that are not in them.",
+        llm = ask_grounded(
+            "You are the Deal Lead answering a question from the deal team. Answer in 3 to 5 plain-English sentences "
+            "from the verified findings given.",
             json.dumps({"question": question, "findings": [{"title": f["title"], "claim": f["claim"]} for f in shown],
                         "discrepancies": [d["summary"] for d in discs]}))
         if llm:

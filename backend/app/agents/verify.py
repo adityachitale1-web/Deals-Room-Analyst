@@ -142,3 +142,39 @@ def claim_numbers(f: dict) -> list[str]:
         if n not in have:
             bad.append(n)
     return bad
+
+
+# ------------------------------------------------------------------ grounded answers
+GROUNDING = ("Use ONLY the context supplied in this message, which the team's own retrieval (data room index, deal memory "
+             "and knowledge graph) found. Do not use outside or general knowledge. Add no number, name or date that is "
+             "not in the context. If the context does not answer the question, say it is not found in the data room.")
+
+
+def _trivial(n: str) -> bool:
+    try:
+        f = float(n)
+    except ValueError:
+        return False
+    return (f.is_integer() and abs(f) <= 10) or (f.is_integer() and 1990 <= f <= 2100)
+
+
+def ungrounded_numbers(text: str, context: str) -> set[str]:
+    """Numbers in a model-written answer that appear nowhere in the context it was given."""
+    return {n for n in numbers(text) - numbers(context) if not _trivial(n)}
+
+
+def ask_grounded(system: str, context: str) -> str | None:
+    """Have the model write from retrieved context only. Returns None (caller keeps its templated text)
+    when the model is off or the answer contains numbers the context does not hold."""
+    import logging
+
+    from app.llm import ask_text
+
+    text = ask_text(system + " " + GROUNDING, context)
+    if not text:
+        return None
+    bad = ungrounded_numbers(text, context)
+    if bad:
+        logging.getLogger(__name__).warning("Model answer used numbers not in the retrieved context %s; using the template", sorted(bad))
+        return None
+    return text.strip()
