@@ -1,19 +1,25 @@
 ---
 meeting_no: 2
-title: CFO follow-up on financials
-date: 2026-03-26
-attendees: Arun Patel (CFO), Meera Krishnan (Company Secretary), Deal team
+title: CFO follow-up on earnings and tax
+date: 2026-02-03
+attendees: Priya Menon (CFO), Deal team
 ---
-**Deal team:** Can you walk us through the INR 14.2 crores of capitalised AI model development costs?
+**Deal team:** Walk us through the adjusted EBITDA add-backs.
 
-**Arun Patel (CFO):** That is resolved. Deloitte has agreed with our treatment, so there is no impact on reported profit.
+**Priya Menon (CFO):** Reported EBITDA was 64 million. After normalising family salaries, the Abu Dhabi pre-opening costs, the relocation and a few one-offs, we get to adjusted EBITDA of 88 million.
 
-**Deal team:** The general ledger operating expenses do not seem to tie to the Q4 report. Why?
+**Deal team:** The add-backs include Emiratisation contributions. Why are they non-recurring?
 
-**Arun Patel (CFO):** The ledger extract in the data room excludes some accruals. We will send a full reconciliation.
+**Priya Menon (CFO):** That was a one-off. We are hiring, so it will not happen again.
 
-**Deal team:** How dependent are you on individual account managers?
+**Deal team:** How is end-of-service gratuity treated?
 
-**Arun Patel (CFO):** Not at all. Relationships are institutional and every Tier 1 account has a backup owner.
+**Priya Menon (CFO):** Gratuity is fully provided at 10.9 million in the audited accounts. There is no exposure there.
 
-**Meera Krishnan (Company Secretary):** On the people side, our on-call engineers are well supported and attrition is under control.
+**Deal team:** And corporate tax on the free zone entity?
+
+**Priya Menon (CFO):** The FZE is a qualifying free zone person, so it pays 0%. Mainland sales are well under the 5% limit.
+
+**Deal team:** Are any relationships dependent on individual account managers?
+
+**Priya Menon (CFO):** No, there is no dependence on any single account manager. Every key account has a team.

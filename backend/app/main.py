@@ -21,29 +21,27 @@ from app.data.meetings import ingest_meeting_text, ingest_sample_meetings
 from app.graphdb.store import get_graph
 from app.llm import llm_available
 from app.memory.store import get_memory
-from app.orchestration.runner import RUNS, active_run, start_ask, start_run
+from app.rules import deal, rules
+from app.orchestration.runner import RUNS, active_run, start_ask, start_run, start_seller_review
 from app.tools.cells import read_cells
 from app.vdr.acl import DEFAULT_ROLE, ROLE_LABELS, ROLES, _access_by_file, finding_access, visible
 from app.vdr.ingest import build_vdr, connect
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-DEFAULT_DEAL = {
-    "deal_id": "technova",
-    "name": "Project Nova",
-    "target": "TechNova Inc.",
-    "mandate": ("Majority buyout of TechNova, an Indian SaaS analytics company preparing for an IPO. Test earnings "
-                "quality, contract risk and the commercial story, challenge management's claims, and recommend "
-                "whether to proceed at the SPA price."),
-}
+DEFAULT_DEAL = {"deal_id": deal()["deal_id"], "name": deal()["name"], "target": deal()["target"]["name"],
+                "mandate": " ".join(deal()["mandate"].split())}
 
-app = FastAPI(title="Deal Room Analyst", version="3.0")
+app = FastAPI(title="Deal Room Analyst", version="4.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.on_event("startup")
 def _startup() -> None:
     build_vdr()
+    from app.agents.seller_qa import reset_uploads
+
+    reset_uploads()  # each server start begins from the seller's original data room
     mem = get_memory()
     if not mem.get_deal(DEFAULT_DEAL["deal_id"]):
         mem.upsert_deal(**DEFAULT_DEAL)
@@ -113,10 +111,10 @@ def team() -> dict:
     roles = {
         "deal_lead": "Breaks a question into sub-tasks, routes them, runs the gap loop, merges the memo",
         "librarian": "Files uploads, checks the request list, finds duplicates and superseded drafts, builds the knowledge graph",
-        "financial": "Statements, QoE add-backs, working capital, debt, cohort retention; all maths in deterministic tools",
-        "legal": "Change of control, uncapped indemnities, exclusivity, MFN, auto-renewals, tax, compliance",
+        "financial": "Statements, QoE add-backs, working capital, net debt, gratuity, UAE corporate tax, related parties; all maths in deterministic tools",
+        "legal": "Change of control, uncapped indemnities, exclusivity, MFN, auto-renewals, trade licences, Emiratisation",
         "commercial": "Tests the deck's growth story against concentration, cohorts, pipeline and market benchmarks",
-        "red_team": "Extracts management's claims and challenges them against footnotes, schedules and data",
+        "red_team": "Tests the seller's claims (CIM, accounts, meeting transcripts) against the data, and reviews the seller's answers",
         "guardrails": "Checks every citation and re-runs every query and calculation before anything is shown",
     }
     return {"agents": [{"id": k, "name": AGENT_NAMES[k], "role": v} for k, v in roles.items()],
@@ -213,6 +211,52 @@ def ask(deal_id: str, body: AskIn) -> dict:
     if not body.question.strip():
         raise HTTPException(400, "Empty question")
     return {"run_id": start_ask(deal_id, body.question.strip(), role=_role(body.role)).run_id}
+
+
+class SellerAnswerIn(BaseModel):
+    question_id: str
+    answer: str
+
+
+class SellerRoundIn(BaseModel):
+    answers: list[SellerAnswerIn]
+    sender: str = "Seller"
+    role: str | None = None
+
+
+@app.post("/api/deals/{deal_id}/seller-answers")
+def seller_answers(deal_id: str, body: SellerRoundIn) -> dict:
+    """Answers typed into the Q&A tracker. The Red Team reviews each against the data room."""
+    _deal_or_404(deal_id)
+    if not body.answers:
+        raise HTTPException(400, "No answers")
+    answers = [{"question_id": a.question_id, "answer": a.answer.strip()} for a in body.answers if a.answer.strip()]
+    return {"run_id": start_seller_review(deal_id, answers, sender=body.sender, role=_role(body.role)).run_id}
+
+
+@app.post("/api/deals/{deal_id}/seller-answers/sample")
+def seller_answers_sample(deal_id: str, body: RunIn | None = None) -> dict:
+    """Feed in the seller's first round of answers (data/seller_responses/round_1.yaml), with its documents."""
+    from app.agents.seller_qa import load_round
+
+    _deal_or_404(deal_id)
+    r = load_round()
+    return {"run_id": start_seller_review(deal_id, r["answers"], sender=r.get("from", "Seller"), date=r.get("date"),
+                                          role=_role(body.role if body else None)).run_id}
+
+
+@app.get("/api/rules")
+def rule_pack() -> dict:
+    """The jurisdiction rule pack the agents apply, with its public sources."""
+    return {"deal": {k: deal()[k] for k in ("deal_id", "name", "jurisdiction", "currency", "as_of", "buyer", "target")},
+            "rules": rules()}
+
+
+@app.get("/api/deals/{deal_id}/timeline")
+def timeline(deal_id: str) -> list[dict]:
+    """Meeting transcripts, Ask-bar exchanges and seller answers, in order."""
+    _deal_or_404(deal_id)
+    return get_memory().timeline(deal_id)
 
 
 @app.post("/api/deals/{deal_id}/meetings")

@@ -117,6 +117,14 @@ export function EvidenceItem({ e, role }: { e: Evidence; role: string }) {
         <table className="rows"><thead><tr>{e.columns?.map((c) => <th key={c}>{c}</th>)}</tr></thead>
           <tbody>{e.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j}>{String(v ?? "")}</td>)}</tr>)}</tbody></table>
       )}
+      {e.type === "rule" && (
+        <div className="calc">
+          <div className="cite-line">⚖ {e.rule_id}: {e.title} <span className="muted">({e.pack} rule pack, checked {e.checked_on})</span></div>
+          {e.params && <div className="muted">{Object.entries(e.params).map(([k, v]) => `${k.replace(/_/g, " ")} = ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ")}</div>}
+          {(e.links || []).length > 0 && <div className="rule-src">{(e.links as string[]).map((u) => <a key={u} href={u} target="_blank" rel="noreferrer">{new URL(u).hostname}</a>)}</div>}
+        </div>
+      )}
+      {e.type === "seller_answer" && <><div className="cite-line">✉ Seller answer{e.date ? `, ${e.date}` : ""}{e.sender ? `, ${e.sender}` : ""}</div><blockquote>{e.answer || e.quote}</blockquote></>}
       {e.type === "gap" && <div className="muted">{e.detail || "Not found in VDR."} {e.query ? `Query: "${e.query}"` : ""}</div>}
     </div>
   );

@@ -1,0 +1,115 @@
+# Deal profile for the demo: who is buying whom, where, and what the seller claims.
+# The agents read this file; the jurisdiction picks the rule pack (backend/rulepacks/uae.yaml).
+deal_id: najm
+name: Project Najm
+jurisdiction: uae
+currency: AED
+as_of: "2026-03-31"
+fiscal_year: FY2025
+buyer: Meridian Gulf Partners Fund III
+target:
+  name: Najm Cold Chain Group
+  short: Najm
+  description: >-
+    Family-owned Dubai cold-chain logistics and food distribution group: Najm Logistics FZE (free zone:
+    warehouses, export and free zone clients) and Najm Distribution LLC (mainland distribution).
+mandate: >-
+  Majority buyout of Najm Cold Chain Group, a family-owned Dubai cold-chain logistics business, by a regional
+  private equity fund. Test the quality of earnings, UAE regulatory exposure (corporate tax, free zone licence,
+  gratuity, Emiratisation), related-party dealings, contract risk and the growth story before the investment committee.
+
+# Standard buy-side request list: (item, folder, filename regex). The rule pack adds local items.
+request_list:
+  - ["Audited financial statements", "Financials", "Audited_Financial"]
+  - ["Monthly management accounts", "Financials", "Management_Accounts"]
+  - ["General ledger", "Financials", "General_Ledger"]
+  - ["Quality of earnings workbook", "Financials", "QoE_Workbook"]
+  - ["Customer list with revenue", "Commercial", "Customers"]
+  - ["Customer cohort data", "Commercial", "Cohort"]
+  - ["Sales pipeline", "Commercial", "Pipeline"]
+  - ["Management presentation (CIM)", "Commercial", "CIM|Management_Presentation"]
+  - ["Customer contracts register", "Legal", "Customer_Contracts"]
+  - ["Signed contracts for the top 10 customers", "Legal", ""]
+  - ["Supplier agreements", "Legal", "Supplier_Agreements"]
+  - ["Debt and financing agreements", "Legal", "Facility_Agreement|Loan_Agreement"]
+  - ["Property leases", "Legal", "Lease_"]
+  - ["Share purchase agreement (executed)", "Legal", ""]
+  - ["Employment agreements for key executives", "HR", "Employment_Agreement"]
+  - ["Employee roster", "HR", "Employee_Roster"]
+  - ["Board minutes", "Corporate", "Board_Minutes"]
+  - ["Litigation and claims summary", "Legal", "Litigation"]
+  - ["Insurance policies", "Legal", "Insurance"]
+
+# Seller claims the Red Team tests. Numeric claims become facts; the fact store compares them with the data.
+# source: doc (file) or meeting (search over meeting transcripts). Group 1 of the pattern is the number.
+claims:
+  numeric:
+    - {id: cim-top10, source: doc, where: Management_Presentation_CIM.pdf, pattern: "top 10 customers account for (\\d+)%", key: top10_customer_share_pct, target: C-CONC}
+    - {id: cim-largest, source: doc, where: Management_Presentation_CIM.pdf, pattern: "no customer above (\\d+)%", key: largest_customer_pct, target: C-CONC}
+    - {id: m1-largest, source: meeting, where: "largest customer share revenue", pattern: "no customer is more than (\\d+)%", key: largest_customer_pct, target: C-CONC}
+    - {id: cim-ebitda, source: doc, where: Management_Presentation_CIM.pdf, pattern: "Adjusted EBITDA of AED (\\d+)m", key: adjusted_ebitda_aed_m, target: F-QOE-ADDBACKS}
+    - {id: m2-ebitda, source: meeting, where: "adjusted EBITDA add-backs", pattern: "adjusted EBITDA of (\\d+) million", key: adjusted_ebitda_aed_m, target: F-QOE-ADDBACKS}
+    - {id: cim-netdebt, source: doc, where: Management_Presentation_CIM.pdf, pattern: "net debt of AED (\\d+)m", key: net_debt_aed_m, target: F-DEBT}
+    - {id: cim-contraction, source: doc, where: Management_Presentation_CIM.pdf, pattern: "reduced volumes by more than (\\d+)%", key: max_top20_contraction_pct, target: C-COHORT}
+    - {id: tax-nq, source: doc, where: Corporate_Tax_Position_Paper.pdf, pattern: "non-qualifying revenue is estimated at ([\\d.]+)%", key: fze_non_qualifying_pct, target: F-CT}
+    - {id: audited-eosb, source: doc, where: Audited_Financial_Statements_FY2025.pdf, pattern: "end of service benefits of AED ([\\d.]+)m", key: eosb_liability_aed_m, target: F-GRATUITY}
+    - {id: m2-eosb, source: meeting, where: "gratuity end of service provided", pattern: "fully provided at ([\\d.]+) million", key: eosb_liability_aed_m, target: F-GRATUITY}
+    - {id: m3-emiratis, source: meeting, where: "Emiratis skilled roles nationals", pattern: "we have (\\d+) Emiratis in skilled roles", key: emirati_skilled_headcount, target: L-EMIRATISATION}
+  qualitative:
+    - id: cim-emiratisation
+      source: doc
+      where: Management_Presentation_CIM.pdf
+      pattern: "Fully compliant with Emiratisation targets"
+      target: L-EMIRATISATION
+      message: "The CIM says Najm is fully compliant with Emiratisation targets, but MoHRE charged contributions for {shortfall_2025} unfilled skilled positions in 2025, and on the current workforce the 2026 shortfall is {shortfall_2026}."
+      evidence: [MOHRE_Emiratisation_Notice_2025.pdf, "did not meet"]
+    - id: m2-oneoff
+      source: meeting
+      where: "Emiratisation contributions one-off"
+      pattern: "That was a one-off"
+      target: L-EMIRATISATION
+      message: "The CFO calls the Emiratisation contributions a one-off and adds them back to EBITDA, but they recur every year the quota is missed: about AED {contribution_2026_aed_m}m is due for 2026 on today's workforce."
+    - id: cim-related
+      source: doc
+      where: Management_Presentation_CIM.pdf
+      pattern: "related-party arrangements are on arm's-length terms"
+      target: F-RELATED-PARTY
+      message: "The CIM says related-party arrangements are at arm's length, but the main warehouse is leased from the Chairman's company at AED {lease_rent_aed_m}m a year against a market rent of about AED {market_rent_aed_m}m, and the Chairman's AED {shareholder_loan_aed_m}m loan falls due on a change of control."
+      evidence: [Lease_Main_Warehouse_Al_Faris_Properties.pdf, "AED 4.4m"]
+    - id: m1-licence
+      source: meeting
+      where: "free zone licence mainland customers"
+      pattern: "covers all our customers"
+      target: L-LICENCE
+      message: "Management says the free zone licence covers all customers, but the licence bars trading with mainland customers except through a mainland distributor, and the FZE billed mainland customers AED {fze_mainland_aed_m}m in FY2025."
+      evidence: [Trade_Licence_Najm_Logistics_FZE.pdf, "shall not carry out"]
+    - id: m3-skyserve
+      source: meeting
+      where: "SkyServe volumes temporary"
+      pattern: "dipped only temporarily"
+      target: C-COHORT
+      message: "Management describes SkyServe's decline as temporary, but its revenue fell {worst_drop_pct}% in FY2025 and its contract end date has already passed."
+    - id: m2-am
+      source: meeting
+      where: "account managers relationships dependence"
+      pattern: "no dependence on any single"
+      target: C-AM
+      message: "The CFO says there is no dependence on any single account manager, but one person manages {top_am_pct}% of revenue."
+
+# If finding A exists, the plan should also have covered B (the Red Team's gap loop).
+missed_angles:
+  - [C-CONC, C-TOP-RENEW, "Concentration is high, but nobody checked whether the top 10 customers are actually under contract. Check their contract end dates."]
+  - [L-COC, C-COC-EXPOSURE, "Legal found change-of-control clauses. How much revenue do they put at risk? Query the knowledge graph for the customers behind them."]
+  - [F-CT, L-LICENCE, "Tax found the free zone entity invoicing mainland customers directly. Does its licence even allow that? Check the licence conditions."]
+
+# Fact keys: tolerance (absolute, relative) and severity of a discrepancy.
+fact_keys:
+  top10_customer_share_pct: {label: "Top 10 customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  largest_customer_pct: {label: "Largest customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  adjusted_ebitda_aed_m: {label: "Adjusted EBITDA FY2025", unit: "AED m", tol: [1, 0.01], severity: High}
+  net_debt_aed_m: {label: "Net debt incl. debt-like items", unit: "AED m", tol: [1, 0], severity: High}
+  max_top20_contraction_pct: {label: "Largest revenue decline of a top-20 customer", unit: "%", tol: [5, 0], severity: High}
+  fze_non_qualifying_pct: {label: "FZE non-qualifying revenue share", unit: "%", tol: [1, 0], severity: High}
+  eosb_liability_aed_m: {label: "End-of-service gratuity liability", unit: "AED m", tol: [0.5, 0.03], severity: High}
+  emirati_skilled_headcount: {label: "UAE nationals in skilled jobs", unit: "", tol: [0, 0], severity: High}
+  purchase_price_aed_m: {label: "Purchase price (enterprise value)", unit: "AED m", tol: [0, 0], severity: Medium}

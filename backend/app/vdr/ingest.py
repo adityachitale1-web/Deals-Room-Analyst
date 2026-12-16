@@ -34,21 +34,20 @@ _lock = threading.Lock()
 CATEGORY = {"01_Financials": "Financials", "02_Legal": "Legal", "03_Commercial": "Commercial", "04_Tax": "Tax",
             "05_HR": "HR", "06_Compliance_and_Security": "Compliance & Security", "07_Corporate": "Corporate"}
 
-# Access tags enforced at retrieval time (see app/vdr/acl.py).
-HR_RESTRICTED = {"03_Salary_Records.xlsx", "TechNova_Salary_Structure.pdf"}
-CLEAN_TEAM = {"11_Customer_Contracts.xlsx"}
+# Access tags are enforced at retrieval time (see app/vdr/acl.py). A document declares its own tag in its
+# header line ("Access: Clean team" / "Access: HR restricted"); executive contracts are always HR restricted.
 
 TABLE_OVERRIDES = {
-    "05_Products_Services.xlsx": "products_services", "08_Financial_Transactions.xlsx": "financial_transactions",
-    "09_Training_Compliance.xlsx": "training_compliance", "10_Assets_Licenses.xlsx": "assets_licenses",
-    "Cohort_Retention_FY24-FY26.xlsx": "cohort_arr", "Market_Benchmarks.xlsx": "market_benchmarks",
+    "General_Ledger_FY2025.xlsx": "general_ledger", "Cohort_Revenue_FY2024-FY2025.xlsx": "cohort_revenue",
+    "HR_Headcount_Summary.xlsx": "hr_headcount", "Trade_Licences_Register.xlsx": "trade_licences",
+    "Customer_Contracts_Register.xlsx": "customer_contracts",
 }
 
 SCHEMA = """
 CREATE OR REPLACE TABLE documents (doc_id VARCHAR, path VARCHAR, file VARCHAR, folder VARCHAR, category VARCHAR,
   kind VARCHAR, family VARCHAR, version INTEGER, status VARCHAR, status_raw VARCHAR, doc_date DATE,
   counterparty VARCHAR, title VARCHAR, access VARCHAR, sha256 VARCHAR, pages INTEGER, supersedes VARCHAR,
-  duplicate_of VARCHAR, superseded_by VARCHAR, is_latest BOOLEAN);
+  duplicate_of VARCHAR, superseded_by VARCHAR, is_latest BOOLEAN, origin VARCHAR);
 CREATE OR REPLACE TABLE blocks (block_id VARCHAR, doc_id VARCHAR, seq INTEGER, kind VARCHAR, page INTEGER,
   bbox JSON, section VARCHAR, text VARCHAR, table_rows JSON);
 CREATE OR REPLACE TABLE cells (doc_id VARCHAR, sheet VARCHAR, address VARCHAR, row INTEGER, col INTEGER,
@@ -70,6 +69,8 @@ def _norm_status(raw: str | None, file: str) -> str:
         return "redline"
     if "draft" in s:
         return "draft"
+    if "unsigned" in s:
+        return "final"
     if "executed" in s or "signed" in s or "signed" in file.lower():
         return "executed"
     if "final" in s:
@@ -162,7 +163,7 @@ def _parse_docx(path: Path) -> list[dict]:
 def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -> None:
     """Load tabular sheets into SQL tables (the original structured data, cohort, benchmarks).
     Values come from the formula-aware reader, so formula columns carry computed values."""
-    if path.name == "00_README_and_Schema.xlsx" or path.name.startswith("QoE_"):
+    if path.name.startswith("QoE_"):
         return
     sheet = [n for n in wb.sheets if n.strip().lower() != "schema_notes"][0]
     cells = [c for (sh, _), c in wb.cells.items() if sh == sheet]
@@ -211,13 +212,21 @@ def _needs_rebuild(db: Path, files: list[Path]) -> bool:
     if not db.exists():
         return True
     m = db.stat().st_mtime
+    marker = db.with_suffix(".files")
+    listing = "\n".join(sorted(str(p) for p in files))
+    if not marker.exists() or marker.read_text() != listing:  # a file was added or removed
+        return True
     return any(p.stat().st_mtime > m for p in files) or Path(__file__).stat().st_mtime > m
 
 
 def build_vdr(force: bool = False) -> Path:
     s = get_settings()
-    root = s.dataroom_dir
-    files = sorted(p for p in root.rglob("*") if p.is_file() and not p.name.startswith("."))
+    # The seller's data room, plus documents the seller sent later in answer to the Q&A tracker
+    # (filed by the Librarian into the same folder structure under the uploads directory).
+    roots = [(s.dataroom_dir, "data room"), (s.uploads_dir, "seller response")]
+    found = [(p, root, origin) for root, origin in roots if root.exists()
+             for p in sorted(root.rglob("*")) if p.is_file() and not p.name.startswith(".")]
+    files = [p for p, _, _ in found]
     db = s.vdr_db
     with _lock:
         if not force and not _needs_rebuild(db, files):
@@ -228,12 +237,11 @@ def build_vdr(force: bool = False) -> Path:
         con = duckdb.connect(str(tmp))
         con.execute(SCHEMA)
         try:
-            for p in files:
+            for p, root, origin in found:
                 rel = str(p.relative_to(root))
                 top = rel.split("/")[0]
                 doc_id = _doc_id(rel)
-                access = "hr_restricted" if p.name in HR_RESTRICTED or "Employment_Agreements" in rel else (
-                    "clean_team" if p.name in CLEAN_TEAM else "standard")
+                access = "hr_restricted" if "Employment_Agreements" in rel else "standard"
                 blocks, pages, kind = [], None, p.suffix.lower().lstrip(".")
                 if kind == "pdf":
                     blocks, pages = _parse_pdf(p, doc_id)
@@ -241,27 +249,33 @@ def build_vdr(force: bool = False) -> Path:
                     blocks = _parse_docx(p)
                 elif kind == "xlsx":
                     wb = Workbook(str(p))
+                    first = [str(c.raw) for (sh, a), c in wb.cells.items() if c.row <= 2 and isinstance(c.raw, str)]
+                    tag = " ".join(first).lower()
+                    access = "hr_restricted" if "access: hr restricted" in tag else "clean_team" if "access: clean team" in tag else access
                     _fill_formula_values(con, p, doc_id, wb)
                     _load_sheet_table(con, p, doc_id, access, wb)
-                    first = [str(c.raw) for (sh, a), c in wb.cells.items() if c.row <= 2 and isinstance(c.raw, str)]
                     blocks = [{"kind": "paragraph", "page": None, "bbox": None, "section": wb.sheets[0],
                                "text": " ".join(first)[:600], "table_rows": None}]
-                head = " ".join(b["text"] for b in blocks[:4])
+                head = " ".join(b["text"] for b in [b for b in blocks if b["kind"] != "table"][:4])
                 m = META.search(head)
                 fam, ver = _family(p.name)
                 vm = VERSION.search(head)
                 cp = COUNTERPARTY.search(head)
                 sup = SUPERSEDES.search(head)
-                title = next((b["text"] for b in blocks if b["kind"] == "heading"), p.stem.replace("_", " "))
+                heads = [b for b in blocks if b["kind"] != "table"][:3]
+                title = " ".join(b["text"] for b in heads[:2] if b["kind"] == "heading") if heads and heads[0]["kind"] == "heading" \
+                    else p.stem.replace("_", " ")
                 if "access: hr restricted" in head.lower():
                     access = "hr_restricted"
-                con.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+                elif "access: clean team" in head.lower():
+                    access = "clean_team"
+                con.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
                     doc_id, rel, p.name, top, CATEGORY.get(top, "Other"), kind, fam,
                     int(vm.group(1)) if vm else ver, _norm_status(m.group("status") if m else None, p.name),
                     (m.group("status") or "").strip() if m else None, m.group("date") if m else None,
                     _short_party(cp.group(1)) if cp else None, title[:200], access,
                     hashlib.sha256(p.read_bytes()).hexdigest(), pages, sup.group(1).strip() if sup else None,
-                    None, None, True])
+                    None, None, True, origin])
                 for i, b in enumerate(blocks):
                     con.execute("INSERT INTO blocks VALUES (?,?,?,?,?,?,?,?,?)", [
                         f"{doc_id}:{i}", doc_id, i, b["kind"], b.get("page"), json.dumps(b.get("bbox")),
@@ -270,6 +284,7 @@ def build_vdr(force: bool = False) -> Path:
         finally:
             con.close()
         tmp.replace(db)
+        db.with_suffix(".files").write_text("\n".join(sorted(str(p) for p in files)))
     return db
 
 
@@ -295,5 +310,5 @@ def connect() -> duckdb.DuckDBPyConnection:
 
 def _short_party(s: str) -> str:
     """Counterparty name only: stop before the first sentence of body text that follows it."""
-    s = re.split(r"\s+(?:Each|The|This|In)\s", s.strip(), maxsplit=1)[0]
+    s = re.split(r"\s+(?:Each|The|This|In|Licensed|Notice|Price|Renewal|Entities|Parties)\b", s.strip(), maxsplit=1)[0]
     return s.rstrip(". ")[:60]

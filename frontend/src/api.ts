@@ -1,4 +1,4 @@
-import type { AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, Snapshot } from "./types";
+import type { AgentEvent, AuditEntry, Charts, Discrepancy, DocRow, Fact, GraphData, Override, Question, RulePack, Snapshot, TimelineEntry } from "./types";
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { headers: { "content-type": "application/json" }, ...init });
@@ -22,6 +22,11 @@ export const api = {
     j<{ cells: { address: string; value: string; formula: string | null; label: string }[] }>(
       `/api/dataroom/cells?file=${encodeURIComponent(file)}&sheet=${encodeURIComponent(sheet)}&range=${range}&role=${role}`),
   run: (deal: string, role: string) => j<{ run_id: string }>(`/api/deals/${deal}/run`, { method: "POST", body: JSON.stringify({ role }) }),
+  rules: () => j<RulePack>("/api/rules"),
+  timeline: (deal: string) => j<TimelineEntry[]>(`/api/deals/${deal}/timeline`),
+  sellerSample: (deal: string, role: string) => j<{ run_id: string }>(`/api/deals/${deal}/seller-answers/sample`, { method: "POST", body: JSON.stringify({ role }) }),
+  sellerAnswers: (deal: string, answers: { question_id: string; answer: string }[], role: string) =>
+    j<{ run_id: string }>(`/api/deals/${deal}/seller-answers`, { method: "POST", body: JSON.stringify({ answers, role, sender: "Seller (typed in the UI)" }) }),
   ask: (deal: string, question: string, role: string) =>
     j<{ run_id: string }>(`/api/deals/${deal}/ask`, { method: "POST", body: JSON.stringify({ question, role }) }),
 };

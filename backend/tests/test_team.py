@@ -8,16 +8,16 @@ def test_sql_is_read_only():
         run_sql("DELETE FROM customers")
     with pytest.raises(SQLError):
         run_sql("SELECT 1; DROP TABLE customers")
-    assert run_sql("SELECT COUNT(*) FROM customers")["rows"][0][0] == 90
+    assert run_sql("SELECT COUNT(*) FROM customers")["rows"][0][0] == 40
 
 
 def test_permission_boundary_at_retrieval():
     from app.vdr.retrieval import find_sentence, search
 
     with pytest.raises(PermissionError):
-        run_sql("SELECT * FROM salary_records", role="deal_team")
+        run_sql("SELECT * FROM employee_roster", role="deal_team")
     with pytest.raises(PermissionError):
-        find_sentence("Employment_Agreement_CEO_Rajesh_Sharma.docx", "change of control", role="deal_team")
+        find_sentence("Employment_Agreement_CEO_Omar_Al_Faris.docx", "change of control", role="deal_team")
     res = search("CEO change of control bonus vesting", role="deal_team", folders=["05_HR"])
     assert all("CEO" not in h["file"] for h in res["results"])
 
@@ -26,17 +26,17 @@ def test_formula_aware_overrides():
     from app.tools.cells import overrides
 
     ovs = {(o["sheet"], o["cell"]): o for o in overrides() if o["file"].startswith("QoE")}
-    assert ovs[("Summary", "B8")]["typed_value"] == 842
-    assert round(ovs[("Forecast", "E6")]["expected_value"], 1) == 980.9
+    assert ovs[("Summary", "B8")]["typed_value"] == 88
+    assert round(ovs[("Forecast", "D6")]["expected_value"], 1) == 680.9
 
 
 def test_version_policy_defaults_to_latest():
     from app.vdr.retrieval import search
 
-    latest = search("purchase price cash-free debt-free", folders=["02_Legal"])
-    assert latest["results"] and all("SPA_v3" not in h["file"] for h in latest["results"])
-    both = search("purchase price cash-free debt-free", folders=["02_Legal"], include_versions=True, k=10)
-    assert any("SPA_v3" in h["file"] for h in both["results"])
+    latest = search("enterprise value purchase price", folders=["02_Legal"])
+    assert latest["results"] and all("SPA_v2" not in h["file"] for h in latest["results"])
+    both = search("enterprise value purchase price", folders=["02_Legal"], include_versions=True, k=10)
+    assert any("SPA_v2" in h["file"] for h in both["results"])
 
 
 def test_not_found_in_vdr():
@@ -68,7 +68,7 @@ def test_six_agents_took_part(team_run):
 def test_discrepancies_and_questions(team_run):
     _, mem = team_run
     keys = {d["key"] for d in mem.discrepancies("t")}
-    assert {"long_term_debt_cr", "top10_customer_share_pct", "nrr_pct", "adjusted_ebitda_cr"} <= keys
+    assert {"net_debt_aed_m", "top10_customer_share_pct", "eosb_liability_aed_m", "adjusted_ebitda_aed_m", "fze_non_qualifying_pct"} <= keys
     linked = {q["linked_id"] for q in mem.questions("t")}
     assert all(d["disc_id"] in linked for d in mem.discrepancies("t"))
 
@@ -107,6 +107,30 @@ def test_question_mode_reuses_shared_memory(team_run):
 def test_ask_recalls_meeting(team_run):
     from app.orchestration.runner import start_ask
 
-    run = start_ask("t", "What did the CFO say about the security incident?", background=False)
+    run = start_ask("t", "What did the CFO say about the Emiratisation contributions?", background=False)
     answer = next(e for e in run.events if e["type"] == "answer")
-    assert answer["route"] == "recall" and "no customer data of any significance" in answer["answer"]
+    assert answer["route"] == "recall" and "one-off" in answer["answer"]
+
+
+def test_rule_pack_drives_uae_checks(team_run):
+    from app.tools.calc import calc
+
+    _, mem = team_run
+    cited = {e["rule_id"] for f in mem.findings("t") for e in f["evidence"] if e.get("type") == "rule"}
+    assert {"UAE-CT", "UAE-EOSB", "UAE-EMR"} <= cited
+    # 7 years at AED 60,000 basic: (5 x 21 + 2 x 30) days at AED 2,000 a day = AED 330,000
+    g = calc("gratuity", employees=[[7, 60000]], days_first_5=21, days_after_5=30, daily_divisor=30, cap_years=2, min_years=1)
+    assert g["result"] == 0.33
+
+
+def test_seller_loop_closes_and_reopens(team_run):
+    from app.agents.seller_qa import load_round
+    from app.orchestration.runner import start_seller_review
+
+    _, mem = team_run
+    r = load_round()
+    start_seller_review("t", r["answers"], sender=r["from"], date=r["date"], background=False)
+    by_key = {d["key"]: d["status"] for d in mem.discrepancies("t")}
+    assert by_key["fze_non_qualifying_pct"] == "resolved"     # seller agrees with the data
+    assert by_key["eosb_liability_aed_m"] == "reopened"        # restates the provision with no evidence
+    assert by_key["max_top20_contraction_pct"] == "reopened"   # own letter contradicts the answer

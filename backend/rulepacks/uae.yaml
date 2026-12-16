@@ -1,0 +1,88 @@
+# UAE rule pack: the local rules the agents apply to a UAE target.
+#
+# Agents never hardcode a tax rate or a labour-law formula. They read it from
+# here, cite the rule id in the finding, and the deterministic calculator
+# applies it. Adding a country means adding another pack with the same keys.
+#
+# Checked against the public sources listed under each rule on 16 Dec 2026.
+# This is a demo, not legal or tax advice: confirm with UAE counsel before use.
+id: uae
+name: United Arab Emirates
+currency: AED
+checked_on: "2026-12-16"
+
+corporate_tax:
+  id: UAE-CT
+  title: Federal corporate tax (Federal Decree-Law No. 47 of 2022)
+  standard_rate_pct: 9
+  zero_rate_band_aed: 375000          # taxable income up to this amount is taxed at 0%
+  first_periods: "Financial years starting on or after 1 June 2023 (a calendar-year company's first tax period is FY2024)"
+  small_business_relief:
+    revenue_limit_aed: 3000000
+    available_until: "Tax periods ending on or before 31 December 2029"
+  sources:
+    - https://mof.gov.ae/en/news/ministry-of-finance-confirms-applicable-taxable-income-threshold-for-corporate-tax-abu-dhabi-uae/
+    - https://www.aaptaxlaw.com/uae/corporate-tax-9-percent-small-business-relief-calculator.html
+
+free_zone:
+  id: UAE-QFZP
+  title: Qualifying Free Zone Person (0% on qualifying income)
+  qualifying_rate_pct: 0
+  non_qualifying_rate_pct: 9
+  de_minimis_pct: 5                   # non-qualifying revenue must not exceed the LOWER of 5% of revenue ...
+  de_minimis_aed: 5000000             # ... or AED 5 million
+  failure_lockout_years: 5            # fail once: 9% on all income for that year and the next four
+  note: "Sales by a free zone entity directly to mainland customers are generally non-qualifying income."
+  sources:
+    - https://taxsummaries.pwc.com/United-Arab-Emirates/Corporate/Tax-credits-and-incentives
+    - https://cms.law/en/are/legal-updates/uae-corporate-tax-law-what-constitutes-qualifying-income-for-free-zone-persons
+
+licensing:
+  id: UAE-LIC
+  title: Free zone licence scope
+  rule: "A free zone licence covers activity inside the free zone and abroad. Trading directly with mainland customers needs a mainland licence, a mainland branch or a licensed local distributor."
+  sources:
+    - https://www.meydanfz.ae/blog/qualifying-free-zone-person-mainland-clients
+
+gratuity:
+  id: UAE-EOSB
+  title: End-of-service gratuity (Federal Decree-Law No. 33 of 2021, Article 51)
+  min_service_years: 1
+  days_per_year_first_5: 21
+  days_per_year_after_5: 30
+  basis: last basic salary (allowances excluded)
+  daily_wage_divisor: 30              # assumption: daily wage = monthly basic / 30
+  cap_years_of_wages: 2
+  excludes: UAE National              # UAE nationals are covered by the GPSSA pension scheme instead
+  sources:
+    - https://beta.government.ae/information-and-services/jobs/end-of-service-benefits-for-employees-in-the-private-sector
+
+emiratisation:
+  id: UAE-EMR
+  title: Emiratisation of skilled jobs (MoHRE, companies with 50+ employees)
+  applies_from_employees: 50
+  skilled_target_pct:                 # cumulative share of skilled jobs held by UAE nationals, end of year
+    2023: 4
+    2024: 6
+    2025: 8
+    2026: 10
+  contribution_per_missing_aed:       # annual contribution for each unfilled required position
+    2024: 96000
+    2025: 108000
+    2026: 120000
+  sources:
+    - https://u.ae/en/information-and-services/jobs/Sector-of-employment/employment-in-the-private-sector/emiratis-employment-in-private-sector
+    - https://gulfnews.com/uae/dh108000-fine-per-unfilled-job-uae-moves-to-penalise-companies-missing-emiratisation-targets-1.500396465
+
+vat:
+  id: UAE-VAT
+  title: Value added tax
+  standard_rate_pct: 5
+
+# Items a UAE buy-side request list adds to the standard one.
+request_list:
+  - ["Trade licences for every group entity", "Legal", "Trade_Licence|Licence"]
+  - ["Corporate tax registration and tax position", "Tax", "Corporate_Tax"]
+  - ["Emiratisation records (MoHRE)", "HR", "Emiratisation|MOHRE"]
+  - ["End-of-service gratuity provision schedule", "HR", "Gratuity_Provision"]
+  - ["Related-party agreements", "Legal", "Related_Party|Shareholder_Loan|Al_Faris"]

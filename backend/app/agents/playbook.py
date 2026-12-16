@@ -1,11 +1,15 @@
-"""The specialists' playbooks (v3: Financial & QoE, Legal & Contract Risk, Commercial & Market).
+"""The specialists' playbooks (Financial & QoE, Legal & Contract Risk, Commercial & Market).
 
 Each `Check` is one work item a specialist knows how to do. It reads the data
 room only through the ToolBelt (SQL, hybrid search, formula-aware cell reads,
 deterministic calc), so every number is logged in the audit trail and cited.
-A check returns a draft finding plus any canonical `facts` it established; the
-fact store compares those facts with what management claimed and logs the
-discrepancies itself.
+Local rules (tax rates, gratuity formula, Emiratisation quotas, licence
+scope) come from the jurisdiction's rule pack and are cited as evidence, so
+no rate is ever typed into a check.
+
+A check returns a draft finding plus any canonical `facts` it established;
+the fact store compares those facts with what the seller claimed and logs
+the discrepancies itself.
 
 `follow_up=True` checks are not in the opening plan. They run when the Red
 Team raises the missed angle and the Deal Lead adds them in round 2.
@@ -17,24 +21,26 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from app.agents.toolbelt import belt, calc, ev_cells, ev_doc, ev_sql, scalar
+from app.rules import deal, money, rule_ref, rules
 
-AS_OF = "2026-03-31"
-ACTIVE = "account_status <> 'Churned'"
-QOE = "QoE_Workbook_FY2025-26.xlsx"
-AUDITED = "Audited_Financial_Statements_FY2024-25.pdf"
+AS_OF = deal()["as_of"]
+QOE = "QoE_Workbook_FY2025.xlsx"
+AUDITED = "Audited_Financial_Statements_FY2025.pdf"
 CIM = "Management_Presentation_CIM.pdf"
+TAX_PAPER = "Corporate_Tax_Position_Paper.pdf"
+FZE, LLC = "Najm Logistics FZE", "Najm Distribution LLC"
 
 OWNERS = {
     "financial": "Financial & QoE Agent",
     "legal": "Legal & Contract Risk Agent",
     "commercial": "Commercial & Market Agent",
 }
-CATEGORY = {"financial": "Financial & QoE", "legal": "Legal & Contract", "commercial": "Commercial & Market"}
+CATEGORY = {"financial": "Financial & QoE", "legal": "Legal & Regulatory", "commercial": "Commercial & Market"}
 
 
-def fact(key: str, label: str, value: float, unit: str, source: dict, asserted_by: str = "data room",
-         kind: str = "data") -> dict:
-    return {"key": key, "label": label, "value": float(value), "unit": unit, "kind": kind,
+def fact(key: str, value: float, source: dict, asserted_by: str = "data room", kind: str = "data") -> dict:
+    spec = deal()["fact_keys"][key]
+    return {"key": key, "label": spec["label"], "value": float(value), "unit": spec["unit"], "kind": kind,
             "asserted_by": asserted_by, "source": source}
 
 
@@ -45,6 +51,12 @@ def src(ev: dict) -> dict:
         return {"type": "sql", "file": s.get("file"), "path": s.get("path"), "table": s.get("table"), "sql": ev["sql"]}
     keep = ("type", "file", "path", "page", "bbox", "sheet", "range", "quote", "status", "version", "doc_date")
     return {k: ev.get(k) for k in keep if ev.get(k) is not None}
+
+
+def num(ev: dict | None, pattern: str) -> float | None:
+    """The number captured by group 1 of `pattern` in a cited quote (so the number and its citation are the same text)."""
+    m = re.search(pattern, (ev or {}).get("quote") or "", re.I)
+    return float(m.group(1).replace(",", "")) if m else None
 
 
 @dataclass
@@ -68,75 +80,60 @@ class Check:
 
 # ================================================================= FINANCIAL & QoE
 
-Q_REV = """SELECT period_quarter, ROUND(SUM(amount),2) AS revenue_cr,
- ROUND(SUM(amount) FILTER (WHERE subcategory='Subscription'),2) AS subscription_cr
- FROM financial_transactions WHERE category='Revenue' GROUP BY 1 ORDER BY 1"""
-
-
 def f_rev_trend():
-    e = ev_sql(Q_REV, "Revenue by quarter, general ledger")
-    rows = [dict(zip(e["columns"], r)) for r in e["rows"]]
-    g = calc("change_pct", old=rows[0]["revenue_cr"], new=rows[-1]["revenue_cr"])
-    fy = calc("total", values=[r["revenue_cr"] for r in rows])
-    return {"title": f"Revenue grew {g['result']}% from Q1 to Q4 FY2025-26", "kind": "strength", "severity": "Low",
-            "claim": f"Quarterly revenue rose from INR {rows[0]['revenue_cr']} cr to INR {rows[-1]['revenue_cr']} cr "
-                     f"(+{g['result']}%), INR {fy['result']} cr for the year.",
-            "so_what": "Steady top-line growth supports the equity story, if the quality of that revenue holds up.",
-            "metric": {"growth_pct": g["result"], "fy_revenue_cr": fy["result"]}, "evidence": [e, g, fy]}
+    e = ev_sql("""SELECT ROUND(SUM(revenue_fy2024_aed_m),1) AS fy2024, ROUND(SUM(revenue_fy2025_aed_m),1) AS fy2025
+                  FROM customers""", "Revenue by year, customer list")
+    a, b = e["rows"][0]
+    g = calc("change_pct", old=a, new=b)
+    led = ev_sql("SELECT ROUND(SUM(amount_aed_m),1) AS revenue FROM general_ledger WHERE category='Revenue'",
+                 "FY2025 revenue in the general ledger")
+    return {"title": f"Revenue grew {g['result']}% to {money(b)} in FY2025", "kind": "strength", "severity": "Low",
+            "claim": f"Revenue rose from {money(a)} in FY2024 to {money(b)} in FY2025 (+{g['result']}%). The general "
+                     f"ledger ties to the customer list at {money(led['rows'][0][0])}.",
+            "so_what": "Double-digit growth supports the equity story, if the quality of the earnings behind it holds up.",
+            "metric": {"growth_pct": g["result"], "revenue_aed_m": b}, "evidence": [e, led, g]}
 
 
-def f_rev_mix():
-    e = ev_sql(Q_REV, "Subscription vs total revenue by quarter")
-    q4 = dict(zip(e["columns"], e["rows"][-1]))
-    share = calc("pct", part=q4["subscription_cr"], whole=q4["revenue_cr"])
-    return {"title": f"Recurring (subscription) revenue is {share['result']}% of the total", "kind": "risk", "severity": "Low",
-            "claim": f"Subscription revenue was {share['result']}% of Q4 revenue (INR {q4['subscription_cr']} of {q4['revenue_cr']} cr).",
-            "so_what": "Buyers pay more for recurring revenue, so its share must be stated accurately.",
-            "metric": {"subscription_pct": share["result"]}, "evidence": [e, share],
-            "facts": [fact("subscription_share_pct", "Subscription share of revenue", share["result"], "%", src(e), "general ledger")]}
-
-
-Q_OPEX = """SELECT period_quarter, ROUND(SUM(amount),2) AS ledger_opex_cr FROM financial_transactions
- WHERE category='Operating Expense' GROUP BY 1 ORDER BY 1"""
-
-
-def f_ledger_tie():
-    e = ev_sql(Q_OPEX, "Operating expense by quarter, general ledger")
-    q4 = e["rows"][-1][1]
-    d = ev_doc("TechNova_Q4_Financial_Report.pdf", r"Operating expenses", "Opex stated in the Q4 report")
-    gap = calc("change_pct", old=483.7, new=q4)
-    return {"title": "Ledger operating costs do not tie to the Q4 report", "kind": "risk", "severity": "Medium",
-            "claim": f"Q4 operating expenses in the ledger total INR {q4} cr, but the Q4 report states INR 483.7 cr "
-                     f"({gap['result']}% difference).",
-            "so_what": "Until the books reconcile to reported numbers, EBITDA, and so the valuation, cannot be relied on.",
-            "metric": {"ledger_opex_cr": q4, "reported_opex_cr": 483.7}, "evidence": [x for x in [e, d, gap] if x]}
-
-
-def f_qoe_addbacks():
-    e = ev_cells(QOE, "Adjustments", "A9:C13", "Management add-backs with their support references")
+def _bridge_rows():
+    e = ev_cells(QOE, "Adjustments", "A9:C15", "Management add-backs with their support references")
     rows: dict[int, dict] = {}
     for c in e["cells"]:
         rows.setdefault(c["row"], {})[c["col"]] = c
-    unsupported = [(r[1]["value"], r[2]["num"]) for r in rows.values() if 3 not in r and 2 in r]
-    supported = [(r[1]["value"], r[2]["num"]) for r in rows.values() if 3 in r and 2 in r]
+    items = [(r[1]["value"], r[2]["num"], 3 in r) for r in rows.values() if 2 in r]
+    return e, items
+
+
+def f_qoe_addbacks():
+    e, items = _bridge_rows()
     reported = ev_cells(QOE, "Adjustments", "A6:B6", "Reported EBITDA")
     rep = reported["cells"][-1]["num"]
-    mgmt = calc("bridge", start=rep, items={n: v for n, v in supported + unsupported}, label="Management adjusted EBITDA")
-    dil_items = {n: v for n, v in supported}
-    dil_items["Expense capitalised AI development costs (audited Note 9)"] = -14.2
+    unsupported = [(n, v) for n, v, ok in items if not ok]
+    recurring = [(n, v) for n, v, ok in items if ok and re.search(r"emiratisation", n, re.I)]
+    accepted = [(n, v) for n, v, ok in items if ok and (n, v) not in recurring]
+    mgmt = calc("bridge", start=rep, items={n: v for n, v, _ in items}, label="Management adjusted EBITDA")
+    lease = ev_doc("Lease_Main_Warehouse_Al_Faris_Properties.pdf", r"annual rent of AED", "Related-party lease: rent and area")
+    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%cold store market rent%'",
+                   "Market rent for Grade A cold stores")
+    rent, sqm = num(lease, r"rent of AED ([\d.]+)m"), num(lease, r"of ([\d,]+) square")
+    market = calc("product", a=sqm, b=bench["rows"][0][1] / 1e6)
+    rent_gap = calc("total", values=[market["result"], -rent])
+    dil_items = {n: v for n, v in accepted}
+    dil_items["Related-party warehouse rent at market"] = -rent_gap["result"]
     dil = calc("bridge", start=rep, items=dil_items, label="Diligence-adjusted EBITDA")
-    unsup_total = calc("total", values=[v for _, v in unsupported])
-    return {"title": f"INR {unsup_total['result']:g} cr of EBITDA add-backs have no support", "kind": "risk", "severity": "High",
-            "claim": f"Management adds back INR {round(mgmt['result'] - rep, 2):g} cr to reported EBITDA of INR {rep:g} cr. "
-                     f"{len(unsupported)} add-backs ({', '.join(n for n, _ in unsupported)}) worth INR {unsup_total['result']:g} cr "
-                     f"cite no support. Dropping them and expensing the INR 14.2 cr of capitalised AI costs gives "
-                     f"diligence-adjusted EBITDA of INR {dil['result']:g} cr, against INR {mgmt['result']:g} cr on management's formulas.",
-            "so_what": "Price is usually a multiple of adjusted EBITDA, so every unsupported crore added back inflates the price by that multiple.",
-            "metric": {"reported_ebitda_cr": rep, "mgmt_adjusted_cr": mgmt["result"], "diligence_adjusted_cr": dil["result"],
-                       "unsupported_cr": unsup_total["result"]},
-            "evidence": [e, reported, mgmt, dil],
-            "facts": [fact("adjusted_ebitda_cr", "Adjusted EBITDA FY2025-26", mgmt["result"], " cr",
-                           {**src(e), "range": "B16"}, asserted_by="QoE workbook bridge formulas")]}
+    unsup = calc("total", values=[v for _, v in unsupported + recurring])
+    return {"title": f"{money(unsup['result'], 2)} of EBITDA add-backs do not hold up", "kind": "risk", "severity": "High",
+            "claim": f"Management adds {money(round(mgmt['result'] - rep, 2), 2)} to reported EBITDA of {money(rep)}. "
+                     f"{len(unsupported)} add-backs ({', '.join(n for n, _ in unsupported)}) cite no support, and the "
+                     f"Emiratisation contributions recur every year the quota is missed. Removing them, and charging the "
+                     f"related-party warehouse at market rent ({money(rent_gap['result'])} more a year), gives "
+                     f"diligence-adjusted EBITDA of {money(dil['result'])} against {money(mgmt['result'], 2)} on management's formulas.",
+            "so_what": "Price is a multiple of adjusted EBITDA, so every dirham added back without support inflates the price by that multiple.",
+            "metric": {"reported_ebitda_aed_m": rep, "mgmt_adjusted_aed_m": mgmt["result"], "diligence_adjusted_aed_m": dil["result"],
+                       "disallowed_aed_m": unsup["result"], "rent_gap_aed_m": rent_gap["result"]},
+            "evidence": [x for x in [e, reported, mgmt, lease, bench, market, rent_gap, dil, unsup] if x],
+            "facts": [fact("adjusted_ebitda_aed_m", dil["result"], {"type": "calc", "file": QOE, "sheet": "Adjustments",
+                                                                       "range": "B6:B18", "note": "Diligence bridge"},
+                           asserted_by="diligence-adjusted EBITDA")]}
 
 
 def f_qoe_override():
@@ -151,96 +148,164 @@ def f_qoe_override():
     summ = next((o for o in ovs if o["sheet"] == "Summary"), None)
     fc = next((o for o in ovs if o.get("expected_formula")), None)
     if summ:
-        bridge = ev_cells(QOE, "Adjustments", "B16:B16", "Adjusted EBITDA from the bridge formulas")
+        bridge = ev_cells(QOE, "Adjustments", "B18:B18", "Adjusted EBITDA from the bridge formulas")
         val = bridge["cells"][0]["num"]
         diff = calc("change_pct", old=val, new=summ["typed_value"])
-        parts.append(f"the Summary tab types Adjusted EBITDA as INR {summ['typed_value']:g} cr instead of linking to the "
-                     f"bridge, which computes INR {val:g} cr ({diff['result']:+g}%)")
+        parts.append(f"the Summary tab types Adjusted EBITDA as {money(summ['typed_value'])} instead of linking to the "
+                     f"bridge, which computes {money(val, 2)} ({diff['result']:+g}%)")
         ev += [bridge, diff]
-        summ_ev = ev[ovs.index(summ)]
-        facts.append(fact("adjusted_ebitda_cr", "Adjusted EBITDA FY2025-26", summ["typed_value"], " cr",
-                          src(summ_ev), asserted_by="management (QoE summary tab)", kind="claim"))
+        facts.append(fact("adjusted_ebitda_aed_m", summ["typed_value"], src(ev[ovs.index(summ)]),
+                          asserted_by="management (QoE summary tab)", kind="claim"))
     if fc:
-        parts.append(f"the Forecast tab types INR {fc['typed_value']:g} cr in {fc['cell']} where the growth formula "
-                     f"({fc['expected_formula']}) gives INR {fc['expected_value']:.1f} cr")
+        parts.append(f"the Forecast tab types {money(fc['typed_value'])} in {fc['cell']} where the growth formula "
+                     f"({fc['expected_formula']}) gives {money(fc['expected_value'])}")
     return {"title": f"{len(ovs)} hardcoded overrides in the QoE workbook", "kind": "risk", "severity": "High",
             "claim": "In the QoE workbook, " + "; and ".join(parts) + ".",
             "so_what": "Typing over formulas is a classic way to flatter a model. Both overrides push the numbers up.",
             "metric": {"overrides": len(ovs)}, "evidence": ev, "facts": facts}
 
 
+def f_ledger_tie():
+    e = ev_sql("SELECT ROUND(SUM(amount_aed_m),2) AS ebitda FROM general_ledger", "FY2025 EBITDA from the general ledger")
+    led = e["rows"][0][0]
+    d = ev_doc("Management_Accounts_Dec_2025.pdf", r"EBITDA for the year was", "EBITDA in the December management accounts")
+    ma = num(d, r"AED ([\d.]+)m")
+    if ma is None:
+        return None
+    gap = calc("total", values=[ma, -led])
+    return {"title": "Management accounts overstate EBITDA against the ledger", "kind": "risk", "severity": "Medium",
+            "claim": f"The December management accounts report FY2025 EBITDA of {money(ma)}, but the general ledger gives "
+                     f"{money(led)}, {money(gap['result'])} lower. The management accounts move Emiratisation contributions "
+                     "and the gratuity true-up below EBITDA.",
+            "so_what": "The board has been looking at a flattered number; the buyer should underwrite the ledger figure.",
+            "metric": {"ledger_ebitda_aed_m": led, "mgmt_accounts_ebitda_aed_m": ma}, "evidence": [e, d, gap]}
+
+
 def f_debt():
-    note = ev_doc(AUDITED, r"Note 7", "Audited accounts, Note 7 Borrowings")
-    fac = ev_doc("Facility_Agreement_HDFC_Bank.pdf", r"Term loan", "Facility agreement")
-    if not note:
+    loan = ev_doc(AUDITED, r"term loan of AED", "Audited accounts, Note 8 bank borrowings")
+    rp = ev_doc(AUDITED, r"Amounts due to related parties", "Audited accounts, Note 11 shareholder loan")
+    cash_ev = ev_doc(AUDITED, r"Cash and cash equivalents", "Audited balance sheet: cash")
+    bank, sh = num(loan, r"term loan of AED ([\d.]+)m"), num(rp, r"parties of AED ([\d.]+)m")
+    cash = num(cash_ev, r"Cash and cash equivalents \| [\d.]+ \| ([\d.]+)")
+    if None in (bank, sh, cash):
         return None
-    return {"title": "INR 85 cr term loan sits on the balance sheet", "kind": "risk", "severity": "Medium",
-            "claim": "The audited accounts (Note 7) show an INR 85.0 cr HDFC term loan, classified as a long-term borrowing. "
-                     "The facility agreement also gives an INR 200 cr revolver and makes a change of control an event of default.",
-            "so_what": "Debt comes off the equity price in a cash-free, debt-free deal, and the lender can call it at closing.",
-            "metric": {"long_term_debt_cr": 85.0}, "evidence": [x for x in [note, fac] if x],
-            "facts": [fact("long_term_debt_cr", "Long-term debt", 85.0, " cr", src(note), asserted_by="audited accounts")]}
+    nd = calc("total", values=[bank, sh, -cash])
+    sla = ev_doc("Shareholder_Loan_Agreement_Khalid_Al_Faris.pdf", r"change of control", "Shareholder loan: repayment")
+    return {"title": f"Net debt is {money(nd['result'])} once the Chairman's loan is counted", "kind": "risk", "severity": "Medium",
+            "claim": f"Bank debt of {money(bank)} (Gulf Crescent Bank) plus an interest-free {money(sh)} loan from the Chairman, "
+                     f"shown as 'due to related parties', less cash of {money(cash)}, gives net debt of {money(nd['result'])}. "
+                     "The bank facility and the shareholder loan both fall due on a change of control.",
+            "so_what": "In a cash-free, debt-free deal every dirham of debt comes off the equity price, and both lenders can demand repayment at closing.",
+            "metric": {"net_debt_aed_m": nd["result"], "shareholder_loan_aed_m": sh, "bank_debt_aed_m": bank},
+            "evidence": [x for x in [loan, rp, cash_ev, sla, nd] if x],
+            "facts": [fact("net_debt_aed_m", nd["result"], src(loan), asserted_by="audited accounts")]}
 
 
-def f_ai_capex():
-    d = ev_doc(AUDITED, r"Note 9", "Audited accounts, Note 9")
-    if not d:
+def f_gratuity():
+    r = rules()["gratuity"]
+    e = ev_sql(f"""SELECT nationality_group, COUNT(*) AS employees, ROUND(AVG(basic_salary_aed_month),0) AS avg_basic,
+                  ROUND(AVG(date_diff('day', join_date, DATE '2025-12-31')/365.25),1) AS avg_years
+                  FROM employee_roster GROUP BY 1 ORDER BY 1""", "Roster by nationality group (31 Dec 2025)")
+    rows = belt().sql(f"""SELECT ROUND(date_diff('day', join_date, DATE '2025-12-31')/365.25, 4) AS years, basic_salary_aed_month
+                          FROM employee_roster WHERE nationality_group <> '{r['excludes']}' ORDER BY employee_id""", limit=5000)["rows"]
+    liab = calc("gratuity", employees=[[y, b] for y, b in rows], days_first_5=r["days_per_year_first_5"],
+                days_after_5=r["days_per_year_after_5"], daily_divisor=r["daily_wage_divisor"],
+                cap_years=r["cap_years_of_wages"], min_years=r["min_service_years"])
+    note = ev_doc(AUDITED, r"end of service benefits of AED", "Audited accounts, Note 13 gratuity provision")
+    prov = num(note, r"benefits of AED ([\d.]+)m")
+    if prov is None:
         return None
-    return {"title": "INR 14.2 cr of AI development costs were capitalised", "kind": "risk", "severity": "Medium",
-            "claim": "INR 14.2 cr of AI model development costs were capitalised as intangible assets rather than expensed.",
-            "so_what": "Capitalising costs flatters EBITDA. If they are expensed, EBITDA-based value falls with them.",
-            "metric": {"amount_cr": 14.2}, "evidence": [d]}
+    gap = calc("total", values=[liab["result"], -prov])
+    return {"title": f"Gratuity is under-provided by {money(gap['result'])}", "kind": "risk", "severity": "High",
+            "claim": f"Applying UAE end-of-service rules ({r['days_per_year_first_5']} days' basic pay a year for the first five years, "
+                     f"{r['days_per_year_after_5']} after, capped at {r['cap_years_of_wages']} years' pay; UAE nationals excluded) to the "
+                     f"{len(rows)} expatriate employees on the roster gives a liability of {money(liab['result'], 2)} at 31 December 2025. "
+                     f"The audited accounts provide {money(prov)}.",
+            "so_what": "The shortfall is debt-like: the buyer would pay it to leavers after closing, so it comes off the equity price.",
+            "metric": {"liability_aed_m": liab["result"], "provision_aed_m": prov, "shortfall_aed_m": gap["result"]},
+            "evidence": [e, rule_ref("gratuity"), liab, note, gap],
+            "facts": [fact("eosb_liability_aed_m", liab["result"], src(e), asserted_by="roster under UAE gratuity rules")]}
 
 
-def f_ai_capex_corroborate(_):
-    e = ev_doc("TechNova_Board_Minutes_Q4.pdf", r"capitali[sz]", "Board minutes, Audit Committee report")
+def f_ct():
+    ct, fz = rules()["corporate_tax"], rules()["free_zone"]
+    e = ev_sql(f"""SELECT customer_location, ROUND(SUM(amount_aed_m),1) AS revenue FROM general_ledger
+                  WHERE category='Revenue' AND entity='{FZE}' GROUP BY 1 ORDER BY 1""", "FZE revenue by customer location, FY2025")
+    by = dict(e["rows"])
+    total, mainland = round(sum(by.values()), 1), by.get("Mainland", 0.0)
+    share = calc("pct", part=mainland, whole=total)
+    test = calc("de_minimis", non_qualifying=mainland, revenue=total, limit_pct=fz["de_minimis_pct"],
+                limit_abs=fz["de_minimis_aed"] / 1e6)
+    paper = ev_doc(TAX_PAPER, r"FY2024 \|", "Management's tax paper: FZE taxable income")
+    t24 = num(paper, r"FY2024 \| ([\d.]+)")
+    t25 = num(paper, r"FY2025 \(estimate\) \| ([\d.]+)")
+    fc = ev_cells(QOE, "Forecast", "A8:E9", "Forecast: tax rate applied to FZE profit")
+    if None in (t24, t25):
+        return None
+    tax = [calc("corporate_tax", taxable_income=t, rate_pct=ct["standard_rate_pct"], zero_band=ct["zero_rate_band_aed"] / 1e6)
+           for t in (t24, t25)]
+    exp = calc("total", values=[x["result"] for x in tax])
+    return {"title": f"Free zone 0% tax is lost: {money(exp['result'], 2)} unprovided for FY2024-25", "kind": "risk", "severity": "High",
+            "claim": f"Najm Logistics FZE billed mainland customers {money(mainland)} in FY2025, {share['result']}% of its "
+                     f"{money(total)} revenue. The de minimis limit is the lower of {fz['de_minimis_pct']}% of revenue or "
+                     f"AED {fz['de_minimis_aed'] / 1e6:g}m ({money(test['limit'])}), so the FZE fails the Qualifying Free Zone test "
+                     f"and is taxed at {ct['standard_rate_pct']}% on all its income for this year and the next "
+                     f"{fz['failure_lockout_years'] - 1}. Corporate tax on FY2024 and FY2025 FZE income would be "
+                     f"{money(exp['result'], 2)}, none of it provided, and the forecast still applies 0%.",
+            "so_what": "This is an unprovided tax liability (a specific indemnity or price cut) and a permanent drop in after-tax cash flow.",
+            "metric": {"fze_mainland_aed_m": mainland, "non_qualifying_pct": share["result"], "tax_exposure_aed_m": exp["result"],
+                       "fze_revenue_aed_m": total},
+            "evidence": [e, rule_ref("free_zone"), share, test, rule_ref("corporate_tax"), paper, *tax, exp, fc],
+            "facts": [fact("fze_non_qualifying_pct", share["result"], src(e), asserted_by="general ledger")]}
+
+
+def f_ct_corroborate(_):
+    e = ev_doc("Board_Minutes_Q4_2025.pdf", r"de minimis", "Board minutes: the tax adviser's warning")
     return [e] if e else []
 
 
-def f_cohort_nrr():
-    e = ev_sql("""SELECT ROUND(SUM(fy2024_25_arr),1) AS prior_arr, ROUND(SUM(fy2025_26_arr),1) AS current_arr,
-                  COUNT(*) AS customers FROM cohort_arr""", "Cohort ARR, same customers, FY25 vs FY26")
-    prior, cur, n = e["rows"][0]
-    r = calc("nrr", prior_arr=prior, current_arr_same_customers=cur)
-    return {"title": f"Net revenue retention is {r['result']}% on the cohort data", "kind": "risk", "severity": "Medium",
-            "claim": f"Across {n} customers, ARR moved from INR {prior} lakhs to INR {cur} lakhs: net revenue retention of {r['result']}%.",
-            "so_what": "Retention drives how much growth comes 'for free' from existing customers; it anchors the growth plan.",
-            "metric": {"nrr_pct": r["result"]}, "evidence": [e, r],
-            "facts": [fact("nrr_pct", "Net revenue retention", r["result"], "%", src(e), asserted_by="cohort workbook")]}
-
-
-Q_CAPEX = """SELECT period_quarter, subcategory, ROUND(SUM(amount),2) AS amount_cr FROM financial_transactions
- WHERE category='Capital Expenditure' GROUP BY 1, 2 ORDER BY 1, 2"""
-
-
-def f_capex():
-    e = ev_sql(Q_CAPEX, "Capex lines in the ledger", limit=40)
-    if not e["rows"]:
+def f_related_party():
+    lease = ev_doc("Lease_Main_Warehouse_Al_Faris_Properties.pdf", r"annual rent of AED", "Related-party lease: rent")
+    coc = ev_doc("Lease_Main_Warehouse_Al_Faris_Properties.pdf", r"change of control", "Related-party lease: change of control")
+    bench = ev_sql("SELECT metric, value, unit FROM market_benchmarks WHERE metric ILIKE '%cold store market rent%'",
+                   "Market rent for Grade A cold stores")
+    note = ev_doc(AUDITED, r"leases its main Dubai warehouse", "Audited accounts, Note 11 related parties")
+    rent, sqm = num(lease, r"rent of AED ([\d.]+)m"), num(lease, r"of ([\d,]+) square")
+    loan = num(ev_doc(AUDITED, r"Amounts due to related parties", "Audited accounts, Note 11 loan"), r"parties of AED ([\d.]+)m")
+    if None in (rent, sqm, loan):
         return None
-    t = calc("total", values=[r[2] for r in e["rows"]])
-    return {"title": f"INR {t['result']:g} cr of capex in FY2025-26", "kind": "observation", "severity": "Low",
-            "claim": f"Capital expenditure totalled INR {t['result']:g} cr in FY2025-26 across {len(e['rows'])} ledger lines.",
-            "so_what": "Capex eats free cash flow; the buyer should test the payback on the largest projects.",
-            "metric": {"capex_cr": t["result"]}, "evidence": [e, t]}
+    market = calc("product", a=sqm, b=bench["rows"][0][1] / 1e6)
+    gap = calc("total", values=[market["result"], -rent])
+    return {"title": f"Related-party warehouse rent is {money(gap['result'])} a year below market", "kind": "risk", "severity": "High",
+            "claim": f"The main warehouse ({sqm:,.0f} sqm) is leased from Al Faris Properties, owned by the Chairman, at "
+                     f"{money(rent)} a year; market rent is about {money(market['result'])}. The landlord can terminate or reset the "
+                     f"rent to market on a change of control. The Chairman has also lent the business {money(loan)} interest-free.",
+            "so_what": "EBITDA is flattered by below-market rent the family can reset at closing; the buyer should price in a market lease.",
+            "metric": {"lease_rent_aed_m": rent, "market_rent_aed_m": market["result"], "rent_gap_aed_m": gap["result"],
+                       "shareholder_loan_aed_m": loan},
+            "evidence": [x for x in [lease, coc, bench, market, gap, note] if x]}
 
 
-def f_esop():
-    d = ev_doc(AUDITED, r"Note 18", "Audited accounts, Note 18 share-based payments")
-    if not d:
+def f_wc():
+    e = ev_cells(QOE, "Working_Capital", "A5:D9", "Working capital and DSO")
+    dso = {c["col"]: c["num"] for c in e["cells"] if c["row"] == 9 and c["num"] is not None}
+    if len(dso) < 3:
         return None
-    return {"title": "Share-based pay is a large non-cash cost", "kind": "observation", "severity": "Low",
-            "claim": "The audited accounts (Note 18) record a material ESOP expense; management adds it back as non-cash.",
-            "so_what": "ESOPs are a real cost to the buyer through dilution; value the equity on a fully diluted basis.",
-            "metric": {}, "evidence": [d]}
+    ch = calc("change_pct", old=dso[2], new=dso[4])
+    return {"title": f"Customers are paying slower: DSO up from {dso[2]:g} to {dso[4]:g} days", "kind": "risk", "severity": "Medium",
+            "claim": f"Days sales outstanding rose from {dso[2]:g} days (Dec 2023) to {dso[3]:g} and then {dso[4]:g} days (Dec 2025), "
+                     f"a {ch['result']}% increase, with receivables growing faster than revenue.",
+            "so_what": "Slower collection ties up cash and can hide disputed invoices; set a normal working capital peg in the SPA.",
+            "metric": {"dso_days": dso[4]}, "evidence": [e, ch]}
 
 
-# ================================================================= LEGAL & CONTRACT RISK
+# ================================================================= LEGAL & REGULATORY
 
 CLAUSE_TYPES = {
     "change_of_control": ("change of control terminate consent", r"change of control"),
-    "mfn": ("most favoured customer pricing no less favourable", r"most favou?red|no less favourable"),
-    "uncapped_indemnity": ("indemnity uncapped not subject to any cap", r"uncapped|not subject to any (limitation|cap)"),
-    "exclusivity": ("exclusivity shall not provide to any other customer", r"exclusiv"),
+    "mfn": ("rates no less favourable than other customer", r"most favou?red|no less favourable"),
+    "uncapped_indemnity": ("indemnity uncapped not apply limitation", r"uncapped|not subject to any (limitation|cap)"),
+    "exclusivity": ("exclusive provider shall not provide competitor", r"exclusiv"),
     "auto_renewal": ("renews automatically notice of non-renewal", r"renew(s|ed)? automatically|automatically renew"),
 }
 
@@ -272,13 +337,12 @@ def l_coc():
         return None
     customers = [h for h in hits if "Customer_Agreements" in (h.get("path") or "")]
     others = [h for h in hits if h not in customers]
-    return {"title": f"{len(hits)} agreements have change-of-control triggers", "kind": "risk", "severity": "High",
+    return {"title": f"{len(hits)} agreements have change-of-control rights", "kind": "risk", "severity": "High",
             "claim": f"Change-of-control clauses appear in {len(customers)} customer agreements "
                      f"({', '.join(counterparty(h['file']) for h in customers)}) and {len(others)} other agreements "
                      f"({', '.join(counterparty(h['file']) for h in others)}).",
-            "so_what": "A buyout is itself a change of control, so these counterparties get a free option to walk or renegotiate at closing.",
-            "metric": {"agreements": len(hits), "customer_agreements": len(customers)},
-            "evidence": hits, "clauses": hits}
+            "so_what": "A buyout is itself a change of control, so these counterparties can walk, reprice or call debt at closing.",
+            "metric": {"agreements": len(hits), "customer_agreements": len(customers)}, "evidence": hits, "clauses": hits}
 
 
 def _clause_check(clause_type: str, title_fmt: str, severity: str, so_what: str):
@@ -293,262 +357,174 @@ def _clause_check(clause_type: str, title_fmt: str, severity: str, so_what: str)
     return run
 
 
-l_uncapped = _clause_check("uncapped_indemnity", "{n} uncapped indemnities", "High",
-                           "Uncapped indemnities mean losses are unlimited: one data claim could exceed the contract's value.")
+l_uncapped = _clause_check("uncapped_indemnity", "{n} uncapped indemnities for spoiled goods", "High",
+                           "One temperature failure at a hospital or pharma client could cost more than the contract is worth.")
 l_mfn = _clause_check("mfn", "{n} most-favoured-customer pricing clauses", "Medium",
                       "A discount given to win a new customer may have to be passed back to these customers.")
 l_excl = _clause_check("exclusivity", "{n} exclusivity restriction(s)", "Medium",
-                       "Exclusivity blocks growth in a segment the growth plan may count on.")
+                       "Exclusivity blocks growth with competitors of the customer, which the export plan may count on.")
 l_autorenew = _clause_check("auto_renewal", "{n} auto-renewals", "Low",
-                            "Auto-renewals with long notice windows lock both sides in; check the economics before the window.")
+                            "Auto-renewals lock both sides in; check the economics before each notice window.")
 
 
 def l_exec_coc():
-    hit = ev_doc("Employment_Agreement_CEO_Rajesh_Sharma.docx", r"change of control", "CEO employment agreement")
+    hit = ev_doc("Employment_Agreement_CEO_Omar_Al_Faris.docx", r"change of control", "CEO employment agreement")
     if not hit:
         return None
-    return {"title": "CEO gets a single-trigger change-of-control payout", "kind": "risk", "severity": "Medium",
-            "claim": "On a change of control the CEO receives a bonus of 2x annual CTC and full vesting of unvested ESOPs, "
-                     "whether or not he stays (single trigger).",
-            "so_what": "Single-trigger vesting removes the CEO's reason to stay after closing; plan a retention package.",
+    return {"title": "CEO gets a single-trigger change-of-control bonus", "kind": "risk", "severity": "Medium",
+            "claim": "On a change of control the CEO receives 24 months' total remuneration at closing, whether or not he stays.",
+            "so_what": "A single-trigger payout removes the CEO's reason to stay after closing; replace it with a retention package.",
             "metric": {}, "evidence": [hit], "restricted": True}
 
 
 def l_spa_versions():
-    latest = belt().search("purchase price cash-free debt-free basis", k=5, folders=["02_Legal"])
-    allv = belt().search("purchase price cash-free debt-free basis", k=10, folders=["02_Legal"], include_versions=True)
-    v4 = next((h for h in latest["results"] if "SPA_v4" in h["file"]), None)
-    v3 = next((h for h in allv["results"] if "SPA_v3" in h["file"]), None)
-    if not v4:
+    latest = belt().search("enterprise value cash-free debt-free basis", k=5, folders=["02_Legal"])
+    allv = belt().search("enterprise value cash-free debt-free basis", k=10, folders=["02_Legal"], include_versions=True)
+    v3 = next((h for h in latest["results"] if "SPA_v3" in h["file"]), None)
+    v2 = next((h for h in allv["results"] if "SPA_v2" in h["file"]), None)
+    if not v3:
         return None
-    return {"title": "No executed SPA: the latest draft is the v4 redline", "kind": "observation", "severity": "Low",
-            "claim": "The data room holds SPA v3 (named final, unsigned) and SPA v4 (buyer redline, the latest). v4 sets the "
-                     "purchase price at INR 8,600 cr (v3: INR 9,000 cr), raises escrow from 5% to 10% and the cap from 10% "
-                     "to 15%, and adds a specific tax indemnity.",
-            "so_what": "The analysis uses v4, the latest draft. Nothing binds until an executed version exists.",
-            "metric": {"purchase_price_cr": 8600}, "evidence": [x for x in [v4, v3] if x],
-            "facts": [fact("purchase_price_cr", "Purchase price (latest SPA draft)", 8600, " cr", src(v4), "SPA v4 redline")]}
+    price, old = num(v3, r"AED ([\d,]+)m"), num(v2, r"AED ([\d,]+)m")
+    return {"title": "No executed SPA: the latest draft is the v3 buyer redline", "kind": "observation", "severity": "Low",
+            "claim": f"The data room holds SPA v2 (named final, unsigned) and SPA v3 (buyer redline, the latest). v3 sets the "
+                     f"enterprise value at {money(price, 0)} (v2: {money(old, 0)}), doubles escrow to 10%, treats the shareholder "
+                     "loan and gratuity shortfall as debt, and adds specific indemnities for FZE corporate tax, gratuity and Emiratisation.",
+            "so_what": "The analysis uses v3, the latest draft. Nothing binds until an executed version exists.",
+            "metric": {"purchase_price_aed_m": price}, "evidence": [x for x in [v3, v2] if x],
+            "facts": [fact("purchase_price_aed_m", price, src(v3), "SPA v3 redline")]}
 
 
-def l_tax():
-    t = ev_doc("Tax_Summary_FY2025-26.pdf", r"Transfer pricing", "Tax summary, open matters")
-    if not t:
+def l_emiratisation():
+    r = rules()["emiratisation"]
+    e = ev_sql("""SELECT SUM(headcount) AS headcount, SUM(skilled_jobs) AS skilled_jobs,
+                  SUM(uae_nationals_in_skilled_jobs) AS uae_nationals_skilled FROM hr_headcount""", "Headcount and skilled jobs")
+    head, skilled, nat = e["rows"][0]
+    q25 = calc("quota_shortfall", skilled_jobs=skilled, nationals=nat, target_pct=r["skilled_target_pct"][2025])
+    q26 = calc("quota_shortfall", skilled_jobs=skilled, nationals=nat, target_pct=r["skilled_target_pct"][2026])
+    c25 = calc("product", a=q25["result"], b=r["contribution_per_missing_aed"][2025] / 1e6)
+    c26 = calc("product", a=q26["result"], b=r["contribution_per_missing_aed"][2026] / 1e6)
+    notice = ev_doc("MOHRE_Emiratisation_Notice_2025.pdf", r"have been collected", "MoHRE notice of contributions")
+    return {"title": f"Emiratisation quota missed: {q26['result']} skilled roles short for 2026", "kind": "risk", "severity": "High",
+            "claim": f"{nat} of {skilled} skilled jobs are held by UAE nationals. The 2025 target of "
+                     f"{r['skilled_target_pct'][2025]}% required {q25['required']}, so MoHRE collected {money(c25['result'], 3)} for "
+                     f"{q25['result']} unfilled positions. The 2026 target of {r['skilled_target_pct'][2026]}% requires "
+                     f"{q26['required']}: {q26['result']} short, about {money(c26['result'], 2)} in contributions unless filled.",
+            "so_what": "This is a recurring cost, not a one-off, and repeated misses can lead to a lower MoHRE classification and higher work-permit fees.",
+            "metric": {"emirati_skilled": nat, "shortfall_2025": q25["result"], "shortfall_2026": q26["result"],
+                       "contribution_2026_aed_m": c26["result"], "shortfall": q26["result"]},
+            "evidence": [x for x in [e, rule_ref("emiratisation"), q25, c25, q26, c26, notice] if x],
+            "facts": [fact("emirati_skilled_headcount", nat, src(e), asserted_by="HR headcount summary")]}
+
+
+def l_licence():
+    e = ev_sql("""SELECT entity, licence_type, mainland_trading_permitted, expiry_date FROM trade_licences ORDER BY entity""",
+               "Group licence register")
+    cond = ev_doc("Trade_Licence_Najm_Logistics_FZE.pdf", r"shall not carry out", "FZE licence: conditions")
+    rev = ev_sql(f"""SELECT c.customer_name, c.revenue_fy2025_aed_m FROM customers c WHERE c.billing_entity='{FZE}'
+                    AND c.customer_location='Mainland' ORDER BY 2 DESC""", "Mainland customers billed by the FZE")
+    total = calc("total", values=[r[1] for r in rev["rows"]])
+    if not cond:
         return None
-    tot = calc("total", values=[38.0, 6.2])
-    return {"title": f"INR {tot['result']:g} cr of open tax disputes", "kind": "risk", "severity": "Medium",
-            "claim": f"A transfer pricing order (INR 38.0 cr) and a GST notice (INR 6.2 cr) are open, INR {tot['result']:g} cr "
-                     "in total, plus a Singapore permanent-establishment review.",
-            "so_what": "Unprovided tax exposure belongs in a specific indemnity or a price adjustment (SPA v4 adds one).",
-            "metric": {"tax_exposure_cr": tot["result"]}, "evidence": [t, tot]}
-
-
-def l_tax_corroborate(_):
-    e = ev_doc(AUDITED, r"Note 15", "Audited accounts, Note 15 contingent liabilities")
-    return [e] if e else []
-
-
-Q_BLOCKERS = """SELECT finding_id, audit_engagement, severity, status, finding_category, due_date
- FROM audit_findings WHERE ipo_blocker_flag='Yes' AND status NOT IN ('Remediated','Closed') ORDER BY severity, due_date, finding_id"""
-
-
-def l_ipo_blockers():
-    e = ev_sql(Q_BLOCKERS, "Open IPO-blocking audit findings")
-    if not e["rows"]:
-        return None
-    crit = sum(1 for r in e["rows"] if r[2] == "Critical")
-    return {"title": f"{len(e['rows'])} IPO-blocking audit findings are still open", "kind": "risk", "severity": "High",
-            "claim": f"{len(e['rows'])} audit findings flagged as IPO blockers are still open ({crit} Critical).",
-            "so_what": "An IPO is a likely exit for a buyer. Open blockers delay it and signal weak controls.",
-            "metric": {"open_blockers": len(e["rows"])}, "evidence": [e],
-            "facts": [fact("open_ipo_blockers", "Open IPO-blocking audit findings", len(e["rows"]), "", src(e), "audit tracker")]}
-
-
-Q_BREACH = """SELECT incident_ref, severity, reported_date, status, data_exfiltrated_gb, customers_affected_count
- FROM incidents WHERE incident_type='Security Breach' AND status <> 'Resolved' ORDER BY reported_date"""
-
-
-def l_breach():
-    e = ev_sql(Q_BREACH, "Unresolved security breaches")
-    if not e["rows"]:
-        return None
-    return {"title": f"{len(e['rows'])} security breaches are still unresolved", "kind": "risk", "severity": "High",
-            "claim": f"{len(e['rows'])} security breaches remain open, the largest exfiltrating {max(r[4] or 0 for r in e['rows'])} GB "
-                     f"and affecting {max(r[5] or 0 for r in e['rows'])} customers.",
-            "so_what": "Open breaches carry DPDP Act penalties and customer-trust risk.",
-            "metric": {"open_breaches": len(e["rows"])}, "evidence": [e]}
-
-
-Q_DPA = """SELECT cc.contract_id, c.customer_name, cc.status, cc.base_acv_inr_lakhs FROM customer_contracts cc
- JOIN customers c USING (customer_id) WHERE cc.status IN ('Active','In Renewal') AND cc.data_processing_addendum_signed='No'
- ORDER BY cc.base_acv_inr_lakhs DESC, cc.contract_id"""
-
-
-def l_dpa():
-    e = ev_sql(Q_DPA, "Live contracts without a DPA", limit=100)
-    tot = scalar("SELECT COUNT(*) FROM customer_contracts WHERE status IN ('Active','In Renewal')")
-    n = len(e["rows"])
-    share = calc("pct", part=n, whole=tot)
-    e["rows"] = e["rows"][:8]
-    return {"title": f"{n} of {tot} live contracts have no data processing agreement", "kind": "risk", "severity": "High",
-            "claim": f"{n} of {tot} live customer contracts ({share['result']}%) have no signed data processing addendum.",
-            "so_what": "Under India's DPDP Act, processing customer data without these terms invites penalties, more so after a breach.",
-            "metric": {"contracts": n, "pct": share["result"]}, "evidence": [e, share]}
-
-
-Q_VENDOR = """SELECT vendor_name, category, risk_status, sig_lite_score FROM vendors WHERE risk_status <> 'Passed'
- ORDER BY sig_lite_score, vendor_name"""
-
-
-def l_vendor():
-    e = ev_sql(Q_VENDOR, "Vendors not cleared by security review")
-    d = ev_doc("Integration_Partner_Agreement_VendorConnect.pdf", r"export", "VendorConnect agreement: data access")
-    return {"title": "Breach-linked vendor still holds export access", "kind": "risk", "severity": "Medium",
-            "claim": f"{len(e['rows'])} vendors are not cleared by security review. VendorConnect's agreement grants export "
-                     "permissions and an indemnity from TechNova with no cap.",
-            "so_what": "Third-party access caused the biggest breach; confirm it is revoked or tightened before closing.",
-            "metric": {"vendors": len(e["rows"])}, "evidence": [x for x in [e, d] if x]}
-
-
-def l_cert():
-    d = ev_doc("TechNova_DRHP_Draft.pdf", r"SOC 2", "DRHP: certification status")
-    if not d:
-        return None
-    return {"title": "Security certifications cover only part of the product", "kind": "risk", "severity": "Medium",
-            "claim": "SOC 2 Type II and ISO 27001 cover only part of the in-scope modules, against a target of full coverage.",
-            "so_what": "Enterprise buyers often require these certificates; gaps stall sales and renewals.",
-            "metric": {}, "evidence": [d]}
-
-
-def l_cert_corroborate(_):
-    return [ev_sql("""SELECT audit_engagement, status, COUNT(*) AS findings FROM audit_findings
-                      WHERE audit_engagement IN ('SOC 2 Type II','ISO 27001') GROUP BY ALL ORDER BY 1, 2""",
-                   "SOC 2 and ISO 27001 audit findings by status")]
-
-
-Q_DPA_TOP = f"""WITH r AS (SELECT customer_id, customer_name, ROW_NUMBER() OVER (ORDER BY arr_inr_lakhs DESC) AS rank
- FROM customers WHERE {ACTIVE}) SELECT r.rank, r.customer_name, cc.status, cc.base_acv_inr_lakhs
- FROM customer_contracts cc JOIN r USING (customer_id) WHERE r.rank <= 10 AND cc.data_processing_addendum_signed='No'
- AND cc.status IN ('Active','In Renewal') ORDER BY r.rank"""
-
-
-def l_dpa_top():
-    e = ev_sql(Q_DPA_TOP, "Top 10 customers with live contracts lacking a DPA")
-    names = sorted({r[1] for r in e["rows"]})
-    if not names:
-        return None
-    return {"title": f"{len(names)} of the top 10 customers lack a data processing agreement", "kind": "risk", "severity": "High",
-            "claim": f"Top-10 customers without a signed DPA on a live contract: {', '.join(names)}.",
-            "so_what": "The gaps sit with the accounts that matter most.", "metric": {"customers": len(names)}, "evidence": [e]}
+    return {"title": f"FZE trades with mainland customers its licence does not allow", "kind": "risk", "severity": "High",
+            "claim": f"The free zone licence of Najm Logistics FZE bars trading with mainland customers except through a mainland "
+                     f"agent, distributor or branch, yet the FZE invoiced {len(rev['rows'])} mainland customers "
+                     f"({', '.join(r[0] for r in rev['rows'][:3])} and others) {money(total['result'])} in FY2025.",
+            "so_what": "Licence breaches risk fines and licence suspension, and they also cause the corporate tax problem. Move the billing to the LLC before closing.",
+            "metric": {"fze_mainland_aed_m": total["result"], "customers": len(rev["rows"])},
+            "evidence": [e, cond, rule_ref("licensing"), rev, total]}
 
 
 # ================================================================= COMMERCIAL & MARKET
 
-Q_TOP10 = f"""WITH r AS (SELECT customer_name, arr_inr_lakhs, ROW_NUMBER() OVER (ORDER BY arr_inr_lakhs DESC) AS rank
- FROM customers WHERE {ACTIVE}) SELECT rank, customer_name, arr_inr_lakhs,
- ROUND(100*SUM(arr_inr_lakhs) OVER (ORDER BY rank)/(SELECT SUM(arr_inr_lakhs) FROM r),1) AS cumulative_pct
- FROM r WHERE rank<=10 ORDER BY rank"""
+Q_TOP10 = """WITH r AS (SELECT customer_name, revenue_fy2025_aed_m AS rev, ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rank
+ FROM customers) SELECT rank, customer_name, rev, ROUND(100*rev/(SELECT SUM(rev) FROM r),1) AS pct,
+ ROUND(100*SUM(rev) OVER (ORDER BY rank)/(SELECT SUM(rev) FROM r),1) AS cumulative_pct FROM r WHERE rank<=10 ORDER BY rank"""
 
 
 def c_concentration():
-    e = ev_sql(Q_TOP10, "Top 10 customers by ARR with cumulative share")
-    top10 = e["rows"][-1][3]
-    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%top-10%' OR metric ILIKE '%top 10%'",
-                   "Peer benchmark: top 10 share")
-    note = ev_doc(AUDITED, r"ten largest customers", "Audited accounts, Note 12")
+    e = ev_sql(Q_TOP10, "Top 10 customers by FY2025 revenue with cumulative share")
+    top10, largest = e["rows"][-1][4], e["rows"][0][3]
+    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%top-10%'", "Peer benchmark: top 10 share")
+    note = ev_doc(AUDITED, r"ten largest customers", "Audited accounts, Note 14 concentration")
     peer = bench["rows"][0][1] if bench["rows"] else None
-    facts = [fact("top10_customer_share_pct", "Top 10 customer share", top10, "%", src(e), "customer list")]
-    if note:
-        facts.append(fact("top10_customer_share_pct", "Top 10 customer share", 47.9, "%", src(note), "audited accounts"))
-    return {"title": f"Top 10 customers are {top10}% of ARR", "kind": "risk", "severity": "High" if top10 >= 40 else "Medium",
-            "claim": f"The 10 largest customers hold {top10}% of ARR" + (f", against a peer median of {peer:g}%" if peer else "")
-                     + ". The audited accounts (Note 12) put the top 10 at 47.9% of revenue.",
-            "so_what": "Losing one or two of these accounts would dent revenue materially.",
-            "metric": {"top10_pct": top10, "peer_pct": peer}, "evidence": [x for x in [e, bench, note] if x], "facts": facts}
+    return {"title": f"Top 10 customers are {top10}% of revenue; the largest alone is {largest}%", "kind": "risk", "severity": "High",
+            "claim": f"The 10 largest customers hold {top10}% of FY2025 revenue" + (f", against a peer median of {peer:g}%" if peer else "")
+                     + f". {e['rows'][0][1]} alone is {largest}%. The audited accounts (Note 14) agree.",
+            "so_what": "Losing one or two of these accounts would dent revenue materially, and the largest has a change-of-control right.",
+            "metric": {"top10_pct": top10, "largest_pct": largest, "peer_pct": peer},
+            "evidence": [x for x in [e, bench, note] if x],
+            "facts": [fact("top10_customer_share_pct", top10, src(e), "customer list"),
+                      fact("largest_customer_pct", largest, src(e), "customer list")]}
 
 
-Q_DROP = """SELECT customer_name, fy2024_25_arr, fy2025_26_arr, yoy_change_pct FROM cohort_arr
+Q_DROP = """SELECT customer_name, fy2024_revenue, fy2025_revenue, yoy_change_pct FROM cohort_revenue
  WHERE yoy_change_pct < -5 ORDER BY yoy_change_pct"""
 
 
 def c_cohort_drop():
-    e = ev_sql(Q_DROP, "Customers whose ARR fell more than 5% year on year")
+    e = ev_sql(Q_DROP, "Top-20 customers whose revenue fell more than 5%")
     if not e["rows"]:
         return None
     worst = e["rows"][0]
     drop = abs(round(worst[3], 1))
     return {"title": f"Key customer {worst[0]} shrank {drop:g}% last year", "kind": "risk", "severity": "High",
-            "claim": f"{worst[0]} fell from INR {worst[1]:g} to {worst[2]:g} lakhs ARR ({-drop:g}%). "
-                     f"{len(e['rows'])} cohort customers contracted by more than 5%.",
-            "so_what": "A large account shrinking this fast is often the first step to losing it, and it contradicts the deck.",
-            "metric": {"worst_drop_pct": drop, "customers": len(e["rows"])}, "evidence": [e],
-            "facts": [fact("max_top20_contraction_pct", "Largest contraction of a top-20 customer", drop, "%", src(e), "cohort workbook")]}
-
-
-Q_HEALTH = f"""WITH h AS (SELECT customer_id, ROUND(AVG(health_score),1) AS avg_health,
- ROUND(AVG(CASE WHEN churn_risk_flag='Yes' THEN 1 ELSE 0 END),2) AS share_at_risk FROM product_feature_adoption GROUP BY 1)
- SELECT c.customer_name, c.arr_inr_lakhs, h.avg_health, h.share_at_risk FROM h JOIN customers c USING (customer_id)
- WHERE c.{ACTIVE} AND h.share_at_risk >= 0.5 ORDER BY c.arr_inr_lakhs DESC"""
-
-
-def c_churn():
-    e = ev_sql(Q_HEALTH, "Customers with most features flagged as churn risk", limit=100)
-    total = scalar(f"SELECT SUM(arr_inr_lakhs) FROM customers WHERE {ACTIVE}")
-    share = calc("pct", part=sum(r[1] for r in e["rows"]), whole=total)
-    n = len(e["rows"])
-    e["rows"] = e["rows"][:10]
-    return {"title": f"{share['result']}% of ARR shows churn warning signs", "kind": "risk", "severity": "High",
-            "claim": f"{n} customers holding {share['result']}% of ARR have half or more of their product features flagged as churn risk.",
-            "so_what": "Low usage comes before customers leave, so past churn understates the risk ahead.",
-            "metric": {"arr_at_risk_pct": share["result"]}, "evidence": [e, share]}
+            "claim": f"{worst[0]} fell from {money(worst[1])} to {money(worst[2])} of revenue ({-drop:g}%). "
+                     f"{len(e['rows'])} top-20 customer(s) contracted by more than 5%.",
+            "so_what": "A large account shrinking this fast is often the first step to losing it, and it contradicts the CIM.",
+            "metric": {"worst_drop_pct": drop, "customers": len(e["rows"]), "customer": worst[0]}, "evidence": [e],
+            "facts": [fact("max_top20_contraction_pct", drop, src(e), "cohort workbook")]}
 
 
 def c_growth_plan():
-    claim = ev_doc(CIM, r"35% CAGR", "Management growth plan")
-    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%market%growth%' OR metric ILIKE '%market cagr%'",
+    claim = ev_doc(CIM, r"18% revenue CAGR", "Management growth plan")
+    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%cold chain logistics market CAGR%'",
                    "Market growth benchmark")
+    hist = ev_sql("SELECT ROUND(SUM(revenue_fy2024_aed_m),1), ROUND(SUM(revenue_fy2025_aed_m),1) FROM customers",
+                  "Revenue FY2024 and FY2025")
     if not claim or not bench["rows"]:
         return None
     mkt = bench["rows"][0][1]
-    end = calc("multiple", value=3130.5 * 1.35 ** 3, base=3130.5)
-    return {"title": f"Growth plan assumes 35% a year in a market growing {mkt:g}%", "kind": "risk", "severity": "High",
-            "claim": f"The deck plans a 35% revenue CAGR, {end['result']:g}x revenue in three years, while the market grows about "
-                     f"{mkt:g}% a year and last year's growth was 22%.",
-            "so_what": "Hitting the plan needs large share gains; a buyer should underwrite a lower case.",
-            "metric": {"plan_cagr": 35, "market_cagr": mkt}, "evidence": [claim, bench, end]}
+    past = calc("change_pct", old=hist["rows"][0][0], new=hist["rows"][0][1])
+    end = calc("cagr", start=hist["rows"][0][1], end=round(hist["rows"][0][1] * 1.18 ** 3, 1), years=3)
+    return {"title": f"Plan assumes 18% a year in a market growing {mkt:g}%", "kind": "risk", "severity": "High",
+            "claim": f"The CIM plans an {end['result']:g}% revenue CAGR to FY2028 while the UAE cold-chain market grows about "
+                     f"{mkt:g}% a year and last year's growth was {past['result']}%.",
+            "so_what": "Hitting the plan needs large share gains or acquisitions; underwrite a lower case.",
+            "metric": {"plan_cagr": end["result"], "market_cagr": mkt}, "evidence": [claim, bench, hist, past, end]}
 
 
 def c_valuation():
-    claim = ev_doc(CIM, r"10-12x", "Seller's valuation anchor")
-    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%EV%ARR%'", "Peer EV/ARR multiple")
+    claim = ev_doc(CIM, r"9-10x", "Seller's valuation anchor")
+    bench = ev_sql("SELECT metric, value FROM market_benchmarks WHERE metric ILIKE '%EV/EBITDA%' ORDER BY metric",
+                   "Peer and precedent EV/EBITDA multiples")
     if not claim or not bench["rows"]:
         return None
-    return {"title": f"Seller's 10-12x ARR anchor vs peers at {bench['rows'][0][1]:g}x", "kind": "risk", "severity": "Medium",
-            "claim": f"The deck cites 10-12x ARR; listed peers trade at a median of {bench['rows'][0][1]:g}x.",
-            "so_what": "The anchor sits above the peer range; with the issues found, price should move toward peers.",
-            "metric": {"peer_multiple": bench["rows"][0][1]}, "evidence": [claim, bench]}
+    peers = {r[0]: r[1] for r in bench["rows"]}
+    peer = next(v for k, v in peers.items() if k.startswith("Peer"))
+    return {"title": f"Seller's 9-10x EBITDA anchor vs peers at {peer:g}x", "kind": "risk", "severity": "Medium",
+            "claim": f"The CIM points to 9-10x EBITDA; listed GCC logistics peers trade at a median {peer:g}x and precedent "
+                     f"deals at {max(peers.values()):g}x.",
+            "so_what": "The anchor sits above the range, and it is applied to an EBITDA that does not survive diligence.",
+            "metric": {"peer_multiple": peer}, "evidence": [claim, bench]}
 
 
-Q_AM = f"""SELECT e.first_name || ' ' || e.last_name AS account_manager, COUNT(*) AS accounts,
- ROUND(100*SUM(c.arr_inr_lakhs)/(SELECT SUM(arr_inr_lakhs) FROM customers WHERE {ACTIVE}),1) AS arr_pct
- FROM customers c JOIN employees e ON e.employee_id = c.account_manager_employee_id WHERE c.{ACTIVE}
- GROUP BY 1 ORDER BY arr_pct DESC LIMIT 5"""
+Q_AM = """SELECT account_manager, COUNT(*) AS accounts,
+ ROUND(100*SUM(revenue_fy2025_aed_m)/(SELECT SUM(revenue_fy2025_aed_m) FROM customers),1) AS revenue_pct
+ FROM customers GROUP BY 1 ORDER BY revenue_pct DESC LIMIT 5"""
 
 
 def c_am():
-    e = ev_sql(Q_AM, "ARR by account manager")
+    e = ev_sql(Q_AM, "Revenue by account manager")
     top = e["rows"][0]
-    return {"title": f"One account manager owns {top[2]}% of ARR", "kind": "risk", "severity": "Medium",
-            "claim": f"{top[0]} manages {top[1]} accounts worth {top[2]}% of ARR.",
-            "so_what": "If key relationship owners leave after the deal, customers may follow; retention belongs in the deal terms.",
+    return {"title": f"One account manager owns {top[2]}% of revenue", "kind": "risk", "severity": "Medium",
+            "claim": f"{top[0]} manages {top[1]} accounts worth {top[2]}% of revenue, including the largest customer.",
+            "so_what": "If key relationship owners leave after the deal, customers may follow; put retention into the deal terms.",
             "metric": {"top_am_pct": top[2]}, "evidence": [e]}
 
 
-Q_PIPE = """SELECT stage, COUNT(*) AS deals, ROUND(SUM(weighted_acv_inr_lakhs),1) AS weighted_acv FROM sales_pipeline
- GROUP BY 1 ORDER BY weighted_acv DESC"""
-
-
 def c_pipeline():
-    e = ev_sql(Q_PIPE, "Pipeline by stage")
+    e = ev_sql("""SELECT stage, COUNT(*) AS deals, ROUND(SUM(weighted_value_aed_m),1) AS weighted_value FROM sales_pipeline
+                  GROUP BY 1 ORDER BY weighted_value DESC""", "Pipeline by stage")
     rows = {r[0]: r for r in e["rows"]}
     won, lost = rows.get("Closed-Won", (0, 0))[1], rows.get("Closed-Lost", (0, 0))[1]
     if not won + lost:
@@ -556,46 +532,46 @@ def c_pipeline():
     wr = calc("pct", part=won, whole=won + lost)
     return {"title": f"Pipeline converts at a {wr['result']}% win rate", "kind": "strength", "severity": "Low",
             "claim": f"{won} deals won and {lost} lost ({wr['result']}% win rate).",
-            "so_what": "A strong pipeline makes near-term growth more believable.", "metric": {"win_rate": wr["result"]},
+            "so_what": "A healthy pipeline makes near-term growth more believable.", "metric": {"win_rate": wr["result"]},
             "evidence": [e, wr]}
 
 
-Q_TOP_RENEW = f"""WITH r AS (SELECT customer_name, arr_inr_lakhs, contract_renewal_date,
- ROW_NUMBER() OVER (ORDER BY arr_inr_lakhs DESC) AS rank FROM customers WHERE {ACTIVE})
- SELECT rank, customer_name, contract_renewal_date, CASE WHEN contract_renewal_date < DATE '{AS_OF}' THEN 'Renewal date passed'
- WHEN contract_renewal_date <= DATE '{AS_OF}' + INTERVAL 1 YEAR THEN 'Renews within 12 months' ELSE 'Secure' END AS renewal_status
+Q_TOP_RENEW = f"""WITH r AS (SELECT customer_name, contract_end_date,
+ ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rank FROM customers)
+ SELECT rank, customer_name, contract_end_date, CASE WHEN contract_end_date < DATE '{AS_OF}' THEN 'Contract end date passed'
+ WHEN contract_end_date <= DATE '{AS_OF}' + INTERVAL 1 YEAR THEN 'Ends within 12 months' ELSE 'Secure' END AS status
  FROM r WHERE rank<=10 ORDER BY rank"""
 
 
 def c_top_renewal():
-    e = ev_sql(Q_TOP_RENEW, "Renewal status of the top 10 customers")
-    lapsed = sum(1 for r in e["rows"] if r[3] == "Renewal date passed")
-    return {"title": f"{lapsed} of the top 10 customers are past their renewal date", "kind": "risk", "severity": "High",
-            "claim": f"{lapsed} of the 10 largest customers show a renewal date that has passed.",
-            "so_what": "They may be on expired or rolling paper and can leave easily; ask for the signed renewals.",
-            "metric": {"lapsed": lapsed}, "evidence": [e]}
+    e = ev_sql(Q_TOP_RENEW, "Contract status of the top 10 customers")
+    lapsed = [r[1] for r in e["rows"] if r[3] == "Contract end date passed"]
+    return {"title": f"{len(lapsed)} of the top 10 customers are past their contract end date", "kind": "risk", "severity": "High",
+            "claim": f"{len(lapsed)} of the 10 largest customers ({', '.join(lapsed)}) show a contract end date that has passed.",
+            "so_what": "They may be trading on expired paper and can leave easily; ask for the signed renewals.",
+            "metric": {"lapsed": len(lapsed)}, "evidence": [e]}
 
 
 def c_coc_exposure():
-    """Knowledge-graph query: which customers hold change-of-control rights, and how much ARR that is."""
+    """Knowledge-graph query: which customers hold change-of-control rights, and how much revenue that is."""
     from app.agents.context import current_deal
     from app.graphdb.store import get_graph
 
-    rows = get_graph().customers_with_clause(current_deal(), "change_of_control")
+    rows = list({r["customer"]: r for r in get_graph().customers_with_clause(current_deal(), "change_of_control")}.values())
     belt()._log("query_graph", {"pattern": "(Customer)-[:PARTY_TO]->(Contract)-[:CONTAINS]->(Clause {change_of_control})"},
                 {"rows": len(rows)}, [])
     if not rows:
         return None
-    top = [r for r in rows if (r.get("arr_rank") or 99) <= 10]
-    share = calc("total", values=[r.get("arr_pct") or 0 for r in rows])
-    return {"title": f"{share['result']:g}% of ARR can walk away on a change of control", "kind": "risk", "severity": "High",
+    top = [r for r in rows if (r.get("rev_rank") or 99) <= 10]
+    share = calc("total", values=[round(r.get("rev_pct") or 0, 1) for r in rows])
+    return {"title": f"{share['result']:g}% of revenue can walk away on a change of control", "kind": "risk", "severity": "High",
             "claim": f"The knowledge graph links change-of-control clauses to {len(rows)} customers, {len(top)} of them in the "
-                     f"top 10 ({', '.join(r['customer'] for r in top)}), together {share['result']:g}% of ARR.",
+                     f"top 10 ({', '.join(r['customer'] for r in top)}), together {share['result']:g}% of FY2025 revenue.",
             "so_what": "The buyout triggers these rights at closing. Get consents or price the risk before signing.",
-            "metric": {"arr_pct": share["result"], "top10": len(top)},
+            "metric": {"revenue_pct": share["result"], "top10": len(top)},
             "evidence": [{"type": "graph", "note": "Customer -PARTY_TO-> Contract -CONTAINS-> Clause (change of control)",
-                          "columns": ["customer", "arr_rank", "arr_pct", "contract"],
-                          "rows": [[r["customer"], r.get("arr_rank"), r.get("arr_pct"), r["contract"]] for r in rows]},
+                          "columns": ["customer", "rank", "revenue_pct", "contract"],
+                          "rows": [[r["customer"], r.get("rev_rank"), r.get("rev_pct"), r["contract"]] for r in rows]},
                          share]}
 
 
@@ -603,15 +579,14 @@ def c_coc_exposure():
 
 CHECKS: list[Check] = [
     Check("F-REV-TREND", "financial", "Revenue trend and growth", f_rev_trend),
-    Check("F-REV-MIX", "financial", "Revenue quality: recurring share", f_rev_mix),
     Check("F-QOE-ADDBACKS", "financial", "Quality of earnings: management add-backs", f_qoe_addbacks),
     Check("F-QOE-OVERRIDE", "financial", "Model integrity: hardcoded overrides", f_qoe_override),
-    Check("F-LEDGER-TIE", "financial", "Reconcile ledger to reported financials", f_ledger_tie),
-    Check("F-AI-CAPEX", "financial", "Earnings quality: capitalised costs", f_ai_capex, corroborate=f_ai_capex_corroborate),
-    Check("F-DEBT", "financial", "Debt and debt-like items", f_debt),
-    Check("F-NRR", "financial", "Customer cohort retention (NRR)", f_cohort_nrr),
-    Check("F-CAPEX", "financial", "Capex and cash use", f_capex),
-    Check("F-ESOP", "financial", "Share-based pay and dilution", f_esop),
+    Check("F-LEDGER-TIE", "financial", "Reconcile ledger to management accounts", f_ledger_tie),
+    Check("F-DEBT", "financial", "Net debt and debt-like items", f_debt),
+    Check("F-GRATUITY", "financial", "End-of-service gratuity provision (UAE)", f_gratuity, tags=["uae"]),
+    Check("F-CT", "financial", "UAE corporate tax and free zone status", f_ct, corroborate=f_ct_corroborate, tags=["uae"]),
+    Check("F-RELATED-PARTY", "financial", "Related-party lease and shareholder loan", f_related_party, tags=["uae"]),
+    Check("F-WC", "financial", "Working capital and collections", f_wc),
     Check("L-COC", "legal", "Change-of-control clauses", l_coc),
     Check("L-UNCAPPED", "legal", "Uncapped indemnities", l_uncapped),
     Check("L-MFN", "legal", "Most-favoured-customer clauses", l_mfn),
@@ -619,16 +594,10 @@ CHECKS: list[Check] = [
     Check("L-AUTORENEW", "legal", "Auto-renewal terms", l_autorenew),
     Check("L-EXEC-COC", "legal", "Executive change-of-control payouts", l_exec_coc),
     Check("L-SPA", "legal", "Transaction documents: SPA versions", l_spa_versions),
-    Check("L-TAX", "legal", "Open tax disputes", l_tax, corroborate=l_tax_corroborate),
-    Check("L-IPO", "legal", "Open IPO-blocking audit findings", l_ipo_blockers),
-    Check("L-BREACH", "legal", "Unresolved security breaches", l_breach),
-    Check("L-DPA", "legal", "Data processing agreements", l_dpa),
-    Check("L-VENDOR", "legal", "Supplier and vendor risk", l_vendor),
-    Check("L-CERT", "legal", "Security certification coverage", l_cert, corroborate=l_cert_corroborate),
-    Check("L-DPA-TOP", "legal", "Data agreements with the top 10 customers", l_dpa_top, follow_up=True),
+    Check("L-EMIRATISATION", "legal", "Emiratisation quota and MoHRE contributions (UAE)", l_emiratisation, tags=["uae"]),
+    Check("L-LICENCE", "legal", "Free zone licence scope (UAE)", l_licence, follow_up=True, tags=["uae"]),
     Check("C-CONC", "commercial", "Customer concentration", c_concentration),
     Check("C-COHORT", "commercial", "Customer contraction in the cohort data", c_cohort_drop),
-    Check("C-CHURN", "commercial", "Customer health and churn risk", c_churn),
     Check("C-GROWTH", "commercial", "Growth plan vs market benchmarks", c_growth_plan),
     Check("C-VALUATION", "commercial", "Valuation anchor vs peers", c_valuation),
     Check("C-AM", "commercial", "Account manager key-person risk", c_am),

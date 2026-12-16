@@ -29,24 +29,25 @@ from app.vdr.retrieval import tokenize
 
 GENERIC = {"is", "there", "any", "what", "the", "a", "an", "of", "in", "on", "to", "and", "or", "for", "how", "much",
            "does", "do", "we", "they", "it", "its", "are", "was", "be", "which", "who", "risk", "risks", "issue",
-           "issues", "company", "target", "technova", "main", "key", "about", "have", "has", "our", "their", "this"}
+           "issues", "company", "target", "najm", "main", "key", "about", "have", "has", "our", "their", "this"}
 
 FOCUS = {
     "financial": "historical income statement, balance sheet and cash flow, quality of earnings and add-backs, "
-                 "working capital, debt, capex, cohort retention; all arithmetic in deterministic tools",
+                 "working capital, net debt and debt-like items (gratuity), UAE corporate tax and free zone status, "
+                 "related-party dealings; all arithmetic in deterministic tools with rules from the UAE rule pack",
     "legal": "customer, supplier, lease, debt, employment and transaction agreements: change of control, indemnities, "
-             "exclusivity, most-favoured-customer, auto-renewal; tax disputes; compliance, audit and data protection",
+             "exclusivity, most-favoured-customer, auto-renewal; trade licences, Emiratisation and other UAE regulatory compliance",
     "commercial": "the management deck's growth story against customer concentration, cohorts, pipeline, renewals, "
                   "churn signals and external market benchmarks",
 }
 
 OWNER_KEYWORDS = {
     "financial": ["revenue", "margin", "ebitda", "cost", "capex", "cash", "profit", "ledger", "expense", "financial",
-                  "qoe", "add-back", "addback", "debt", "loan", "working capital", "nrr", "retention", "esop", "earnings"],
+                  "qoe", "add-back", "addback", "debt", "loan", "working capital", "earnings", "gratuity", "tax", "related"],
     "legal": ["contract", "clause", "change of control", "change-of-control", "indemn", "exclusiv", "mfn", "favoured",
-              "renewal", "spa", "lease", "tax", "legal", "audit", "breach", "security", "dpa", "privacy", "compliance",
-              "vendor", "supplier", "agreement", "covenant"],
-    "commercial": ["customer", "churn", "concentration", "arr", "pipeline", "growth", "market", "benchmark", "peer",
+              "renewal", "spa", "lease", "legal", "licence", "license", "emirati", "mohre", "compliance",
+              "supplier", "agreement", "covenant", "regulat"],
+    "commercial": ["customer", "churn", "concentration", "pipeline", "growth", "market", "benchmark", "peer",
                    "valuation", "multiple", "deck", "cim", "account manager", "sales", "cohort"],
 }
 
@@ -80,8 +81,8 @@ def _adhoc(owner: str, question: str) -> dict:
     b = belt()
     if llm_available():
         system = (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
-                  "SELECT over this data room schema that answers the task. Money columns ending _inr_lakhs are INR "
-                  "lakhs; financial_transactions.amount is INR crores. If the schema cannot answer it, return sql null.\n"
+                  "SELECT over this data room schema that answers the task. Money columns ending _aed_m are AED millions; "
+                  "general_ledger.amount_aed_m is negative for costs. If the schema cannot answer it, return sql null.\n"
                   f"Schema:\n{schema_text(b.role)}\n" 'Return {"sql": "..." or null, "why": "..."}')
         user = f"Task: {question}"
         for _ in range(2):

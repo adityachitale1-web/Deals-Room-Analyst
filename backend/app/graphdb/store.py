@@ -28,7 +28,7 @@ from app.config import get_settings
 log = logging.getLogger(__name__)
 
 KNOWLEDGE = {"Company", "Subsidiary", "Customer", "Supplier", "Lender", "Landlord", "Contract", "Clause", "Person",
-             "Document", "Fact", "Period", "Issue"}
+             "Document", "Fact", "Period", "Issue", "Entity", "Counterparty", "Gap", "SellerAnswer", "Rule"}
 CONTEXT = {"Question", "Task", "AgentRun", "ToolCall", "Finding", "Challenge", "MemoLine", "Agent"}
 
 
@@ -283,8 +283,8 @@ class DealGraph:
             try:
                 return neo.query(
                     "MATCH (c:Customer {deal_id:$d})-[:PARTY_TO]->(k:Contract)-[:CONTAINS]->(cl:Clause {clause_type:$t}) "
-                    "RETURN c.name AS customer, c.arr_rank AS arr_rank, c.arr_pct AS arr_pct, k.key AS contract, "
-                    "cl.text AS clause, cl.citation AS citation ORDER BY c.arr_rank", d=deal_id, t=clause_type)
+                    "RETURN c.name AS customer, c.rev_rank AS rev_rank, c.rev_pct AS rev_pct, k.key AS contract, "
+                    "cl.text AS clause, cl.citation AS citation ORDER BY c.rev_rank", d=deal_id, t=clause_type)
             except Exception as e:  # noqa: BLE001
                 log.warning("Neo4j query failed, using local graph: %s", e)
         out = []
@@ -299,10 +299,10 @@ class DealGraph:
                     for c, _, e2 in self.g.in_edges(k, data=True):
                         if e2["rel"] == "PARTY_TO" and self.g.nodes[c]["label"] == "Customer":
                             cn = self.g.nodes[c]
-                            out.append({"customer": cn.get("name"), "arr_rank": cn.get("arr_rank"), "arr_pct": cn.get("arr_pct"),
+                            out.append({"customer": cn.get("name"), "rev_rank": cn.get("rev_rank"), "rev_pct": cn.get("rev_pct"),
                                         "contract": self.g.nodes[k].get("key"), "clause": d.get("text"),
                                         "citation": d.get("citation")})
-        return sorted(out, key=lambda r: r.get("arr_rank") or 999)
+        return sorted(out, key=lambda r: r.get("rev_rank") or 999)
 
     def subgraph(self, deal_id: str, graph: str = "knowledge", limit: int = 400) -> dict:
         """Nodes and edges for the UI graph view."""

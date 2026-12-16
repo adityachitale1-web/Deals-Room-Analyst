@@ -37,7 +37,7 @@ def _cited(e: dict) -> bool:
         return bool(e.get("file") and e.get("sheet") and e.get("range"))
     if t in ("doc", "search"):
         return bool(e.get("file") and (e.get("page") or e.get("section")))
-    if t in ("meeting", "compare", "graph", "follow_up", "gap"):
+    if t in ("meeting", "compare", "graph", "follow_up", "gap", "rule"):
         return True
     return bool(e.get("file"))
 
@@ -90,7 +90,7 @@ def check(deal_id: str, run_id: str) -> dict:
         calc_ev = [e for e in ev if e.get("type") == "calc"]
         reproduced = all(_reproduces(e) for e in sql_ev) and all(_recomputes(e) for e in calc_ev)
         old = sorted({e["file"] for e in ev if e.get("file") in stale and e.get("type") != "compare"})
-        if old and f["check_id"] == "L-SPA":
+        if old and f["check_id"] in ("L-SPA", "F-QOE-OVERRIDE"):
             old = []  # the version finding cites old drafts on purpose
         contradicted = any(d["finding_id"] == f["finding_id"] and d["kind"] == "contradiction" for d in debates)
         unresolved = any(d["finding_id"] == f["finding_id"] and d["kind"] == "weak_evidence" and

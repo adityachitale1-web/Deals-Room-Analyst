@@ -133,3 +133,33 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
     else:
         work()
     return run
+
+
+def start_seller_review(deal_id: str, answers: list[dict], *, sender: str = "Seller", date: str | None = None,
+                        role: str | None = None, background: bool = True) -> Run:
+    """A round of seller answers: filed, checked against the data, and folded back into the memo."""
+    from app.agents.seller_qa import review_answers
+
+    run = Run(deal_id, new_id("qa"), kind="seller_qa")
+    RUNS[run.run_id] = run
+    EMITTERS[run.run_id] = run.emit
+
+    def work():
+        set_context(deal_id, run.emit)
+        run.emit({"type": "run_started", "agent": "red_team", "mode": "seller_qa", "answers": len(answers)})
+        try:
+            out = review_answers(deal_id, run.run_id, answers, sender=sender, date=date, role=role)
+            get_graph().flush()
+            run.emit({"type": "seller_review_finished", "agent": "red_team", **out})
+            run.emit({"type": "run_finished", "agent": "deal_lead"})
+        except Exception as e:  # noqa: BLE001
+            log.exception("Seller review failed")
+            run.emit({"type": "run_failed", "agent": "red_team", "error": str(e)})
+        finally:
+            run.finish()
+
+    if background:
+        threading.Thread(target=work, daemon=True, name=f"qa-{run.run_id}").start()
+    else:
+        work()
+    return run

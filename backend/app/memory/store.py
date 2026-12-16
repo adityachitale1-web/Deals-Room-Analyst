@@ -239,13 +239,13 @@ class DealMemory:
                    [deal_id, run_id, seq, _now(), ev.get("type"), ev.get("agent"), json.dumps(ev)])
 
     def events(self, deal_id: str) -> list[dict]:
-        return [r["payload"] for r in self._rows("SELECT payload FROM events WHERE deal_id=? ORDER BY seq", [deal_id])]
+        return [r["payload"] for r in self._rows("SELECT payload FROM events WHERE deal_id=? ORDER BY ts, seq", [deal_id])]
 
 
     # ---------- facts, discrepancies, Q&A tracker ----------
     def add_fact(self, deal_id: str, run_id: str, f: dict) -> dict:
         row = {"deal_id": deal_id, "fact_id": new_id("fact"), "run_id": run_id, "key": f["key"], "label": f.get("label", f["key"]),
-               "entity": f.get("entity", "TechNova"), "period": f.get("period"), "value": float(f["value"]),
+               "entity": f.get("entity") or "target", "period": f.get("period"), "value": float(f["value"]),
                "unit": f.get("unit", ""), "kind": f.get("kind", "data"), "asserted_by": f.get("asserted_by", "data room"),
                "agent": f.get("agent"), "source": json.dumps(f.get("source", {})), "created_at": _now()}
         self._exec("INSERT INTO facts VALUES (" + ",".join(["?"] * len(row)) + ")", list(row.values()))
@@ -280,6 +280,15 @@ class DealMemory:
                "created_at": _now()}
         self._exec("INSERT INTO questions VALUES (" + ",".join(["?"] * len(row)) + ")", list(row.values()))
         return self._rows("SELECT * FROM questions WHERE question_id=?", [row["question_id"]])[0]
+
+    def get_question(self, question_id: str) -> dict | None:
+        rows = self._rows("SELECT * FROM questions WHERE question_id=?", [question_id])
+        return rows[0] if rows else None
+
+    def update_question(self, question_id: str, **fields) -> dict | None:
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self._exec(f"UPDATE questions SET {sets} WHERE question_id=?", list(fields.values()) + [question_id])
+        return self.get_question(question_id)
 
     def questions(self, deal_id: str) -> list[dict]:
         return self._rows("""SELECT * FROM questions WHERE deal_id=? ORDER BY

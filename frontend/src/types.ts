@@ -1,8 +1,11 @@
 export type Severity = "High" | "Medium" | "Low";
 
 export interface Evidence {
-  type: "sql" | "doc" | "search" | "cells" | "calc" | "meeting" | "compare" | "graph" | "follow_up" | "gap";
+  type: "sql" | "doc" | "search" | "cells" | "calc" | "meeting" | "compare" | "graph" | "follow_up" | "gap" | "rule" | "seller_answer";
   note?: string;
+  // rule pack and seller answers
+  rule_id?: string; title?: string; pack?: string; checked_on?: string; params?: Record<string, any>; links?: string[];
+  answer?: string; sender?: string;
   // documents
   file?: string;
   path?: string;
@@ -93,7 +96,7 @@ export interface WorkItem {
 export interface TimelineEntry {
   entry_id: string;
   ts: string;
-  kind: "meeting" | "question" | "answer";
+  kind: string;
   meeting_no: number | null;
   meeting_title: string | null;
   speaker: string | null;
@@ -237,19 +240,29 @@ export interface Override {
 }
 
 export interface Charts {
+  currency: string;
   revenue: Record<string, string | number>[];
-  concentration: { rank: number; customer: string; arr_cr: number; cumulative_pct: number }[];
-  cohort: { customer: string; prior_cr: number; current_cr: number; yoy_change_pct: number }[];
-  renewals: { bucket: string; arr_cr: number; customers: number }[];
+  concentration: { rank: number; customer: string; revenue: number; cumulative_pct: number }[];
+  cohort: { customer: string; prior: number; current: number; yoy_change_pct: number }[];
+  renewals: { bucket: string; revenue: number; customers: number }[];
   ebitda_bridge: {
     steps: { label: string; value: number; kind: string; supported?: boolean; cell: string }[];
     formula_total: number;
     typed_summary: number;
-    diligence_adjustment: number;
-    diligence_total: number;
+    diligence: { label: string; value: number }[];
+    diligence_total: number | null;
   };
   heatmap?: { categories: string[]; severities: Severity[]; cells: { category: string; severity: Severity; count: number; titles: string[] }[] };
   claims_vs_reality?: { key: string; label: string; unit: string; claimed: number; actual: number; claimed_by: string; actual_from: string; severity: Severity }[];
+  price_bridge?: {
+    price: number; mgmt_ebitda: number; diligence_ebitda: number; implied_multiple: number; value_on_diligence_ebitda: number; gap: number;
+    debt_like: { label: string; value: number; covered: string; check_id: string }[]; debt_like_total: number;
+  } | null;
+}
+
+export interface RulePack {
+  deal: { deal_id: string; name: string; jurisdiction: string; currency: string; as_of: string; buyer: string; target: { name: string; short: string; description: string } };
+  rules: Record<string, any> & { id: string; name: string; currency: string; checked_on: string };
 }
 
 export interface ChatTurn {

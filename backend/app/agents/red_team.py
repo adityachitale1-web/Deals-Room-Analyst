@@ -1,14 +1,14 @@
 """Red Team / Skeptic: challenges optimistic claims before the user sees them.
 
 Each review round it:
-  1. extracts management's claims (the CIM deck, the draft prospectus, the
-     Q4 report and what was said in meetings) as facts in the fact store.
+  1. extracts the seller's claims (the CIM, the tax paper, the provision in
+     the accounts and what was said in meetings) as facts in the fact store.
      The store compares each claim with what the data room shows and logs a
      discrepancy automatically; the Red Team then attaches it to the
      specialist's finding, raises severity, and the question for management
      is already in the Q&A tracker;
-  2. tests qualitative statements ("Deloitte has agreed", "no customer data
-     of significance was lost") against footnotes, minutes and schedules;
+  2. tests qualitative statements ("fully compliant with Emiratisation",
+     "the licence covers all our customers") against notices, licences and schedules;
   3. sends findings that rest on a single document back for rework (loop 1);
   4. raises missed angles for the Deal Lead's gap loop (loop 2).
 """
@@ -26,11 +26,12 @@ from app.llm import ask_json, llm_available
 from app.memory.facts import record_fact
 from app.memory.history import search_deal_history
 from app.memory.store import get_memory
+from app.rules import company, deal
 
 AGENT = "red_team"
-CIM = "Management_Presentation_CIM.pdf"
-DRHP = "TechNova_DRHP_Draft.pdf"
-Q4 = "TechNova_Q4_Financial_Report.pdf"
+WHO = {"Management_Presentation_CIM.pdf": "management deck (CIM)",
+       "Corporate_Tax_Position_Paper.pdf": "management's tax paper",
+       "Audited_Financial_Statements_FY2025.pdf": "audited accounts (management's provision)"}
 
 
 @dataclass
@@ -48,49 +49,21 @@ class Claim:
     evidence: tuple[str, str] | None = None   # qualitative: (file, regex) of the contradicting record
 
 
-NUMERIC: list[Claim] = [
-    Claim("cim-top10", "doc", CIM, r"top 10 customers are only (\d+)%", "top10_customer_share_pct", "Top 10 customer share", "%", target="C-CONC"),
-    Claim("drhp-top10", "doc", DRHP, r"top 10 customers contributed approximately (\d+)%", "top10_customer_share_pct", "Top 10 customer share", "%", target="C-CONC"),
-    Claim("m1-top10", "meeting", "top 10 customers revenue diversified", r"top 10 customers are only around (\d+)%", "top10_customer_share_pct", "Top 10 customer share", "%", target="C-CONC"),
-    Claim("drhp-sub", "doc", DRHP, r"Subscription revenue contributed (\d+)%", "subscription_share_pct", "Subscription share of revenue", "%", target="F-REV-MIX"),
-    Claim("m1-sub", "meeting", "subscription recurring revenue", r"Subscription is about (\d+)%", "subscription_share_pct", "Subscription share of revenue", "%", target="F-REV-MIX"),
-    Claim("cim-nrr", "doc", CIM, r"Net revenue retention of (\d+)%", "nrr_pct", "Net revenue retention", "%", target="F-NRR"),
-    Claim("q4-nrr", "doc", Q4, r"Net Revenue Retention Rate was ([\d.]+)%", "nrr_pct", "Net revenue retention", "%", target="F-NRR"),
-    Claim("cim-debt", "doc", CIM, r"Zero long-term debt", "long_term_debt_cr", "Long-term debt", " cr", value=0.0, target="F-DEBT"),
-    Claim("drhp-debt", "doc", DRHP, r"zero long-term debt", "long_term_debt_cr", "Long-term debt", " cr", value=0.0, target="F-DEBT"),
-    Claim("cim-ebitda", "doc", CIM, r"Adjusted EBITDA of INR (\d+)", "adjusted_ebitda_cr", "Adjusted EBITDA FY2025-26", " cr", target="F-QOE-ADDBACKS"),
-    Claim("cim-contraction", "doc", CIM, r"No top-20 customer has contracted by more than (\d+)%", "max_top20_contraction_pct",
-          "Largest contraction of a top-20 customer", "%", target="C-COHORT"),
-    Claim("m1-audit", "meeting", "critical audit items closed", r"All critical audit items[^.]*closed", "open_ipo_blockers",
-          "Open IPO-blocking audit findings", "", value=0.0, target="L-IPO"),
-]
+def _claims(kind: str) -> list[Claim]:
+    out = []
+    for c in deal()["claims"][kind]:
+        spec = deal()["fact_keys"].get(c.get("key") or "", {})
+        out.append(Claim(id=c["id"], source=c["source"], where=c["where"], pattern=c["pattern"], key=c.get("key"),
+                         label=spec.get("label", ""), unit=spec.get("unit", ""), value=c.get("value"),
+                         target=c["target"], message=c.get("message", ""),
+                         evidence=tuple(c["evidence"]) if c.get("evidence") else None))
+    return out
 
-QUALITATIVE: list[Claim] = [
-    Claim("m1-churn", "meeting", "churn low lost customers", r"churn is under (\d+)%", target="C-CHURN",
-          message="Management describes gross churn as under {g1}%, but {arr_at_risk_pct}% of ARR sits with customers "
-                  "whose product usage is flashing churn warnings, and the cohort data shows a top account down 31%."),
-    Claim("m2-capex", "meeting", "capitalised AI development Deloitte", r"Deloitte has agreed", target="F-AI-CAPEX",
-          message="The CFO said Deloitte has agreed the capitalisation, but the Q4 board minutes record the auditors' "
-                  "observation as still being discussed with management.",
-          evidence=("TechNova_Board_Minutes_Q4.pdf", r"capitali[sz]ation treatment")),
-    Claim("m2-am", "meeting", "dependent account managers relationships", r"Not at all", target="C-AM",
-          message="The CFO says there is no dependence on individual account managers, but one person manages "
-                  "{top_am_pct}% of ARR."),
-    Claim("m1-breach", "meeting", "security incident customer data lost", r"no customer data of any significance", target="L-BREACH",
-          message="Management says no customer data of significance was lost, but the incident report records about 2.3 GB "
-                  "transferred to an external IP address, and breaches are still open.",
-          evidence=("TechNova_Security_Incident_Report.pdf", r"2\.3 ?GB")),
-]
 
-# If finding A exists, the plan should also have covered B.
-MISSED_ANGLES: list[tuple[str, str, str]] = [
-    ("C-CONC", "C-TOP-RENEW",
-     "Concentration is high, but nobody checked whether those top 10 customers are actually under contract. Check their renewal status."),
-    ("L-DPA", "L-DPA-TOP",
-     "Missing data agreements are flagged in aggregate. Are any of the top 10 customers among them? That changes the size of the risk."),
-    ("L-COC", "C-COC-EXPOSURE",
-     "Legal found change-of-control clauses. How much ARR do they put at risk? Query the knowledge graph for the customers behind them."),
-]
+# The seller's claims and the Red Team's missed angles are deal data (data/deal.yaml), not code.
+NUMERIC: list[Claim] = _claims("numeric")
+QUALITATIVE: list[Claim] = _claims("qualitative")
+MISSED_ANGLES: list[tuple[str, str, str]] = [tuple(m) for m in deal()["missed_angles"]]
 
 RANK = {"Low": 0, "Medium": 1, "High": 2}
 
@@ -120,8 +93,7 @@ def _locate(deal_id: str, c: Claim) -> tuple[re.Match, dict] | None:
 def _who(ev: dict) -> str:
     if ev.get("type") == "meeting":
         return f"management (meeting {ev['meeting_no']}, {ev['speaker'].split(' (')[0]})"
-    names = {CIM: "management deck (CIM)", DRHP: "draft prospectus (DRHP)", Q4: "Q4 management report"}
-    return names.get(ev.get("file"), ev.get("file", "seller"))
+    return WHO.get(ev.get("file"), ev.get("file", "seller"))
 
 
 def extract_claims(deal_id: str, run_id: str) -> int:
@@ -218,7 +190,7 @@ def test_qualitative(deal_id: str, run_id: str, round_no: int) -> int:
         issue = g.node(deal_id, "Issue", disc["disc_id"], name=f"Discrepancy: {f['title'][:60]}", severity=disc["severity"],
                        summary=message)
         g.edge(issue, "ABOUT", g.node(deal_id, "Finding", f["finding_id"]))
-        g.edge(g.node(deal_id, "Company", "target", name="TechNova Inc."), "HAS_ISSUE", issue)
+        g.edge(g.node(deal_id, "Company", "target", name=company()), "HAS_ISSUE", issue)
         emit("discrepancy", AGENT, discrepancy={**disc, "question_id": q["question_id"]}, question=q)
         _challenge(deal_id, run_id, round_no, f, "contradiction", message,
                    [{**ev, "disc_id": disc["disc_id"]}] + ([record] if record else []),

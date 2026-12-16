@@ -45,6 +45,15 @@ class Settings(BaseSettings):
         return self.data_dir / "dataroom"
 
     @property
+    def uploads_dir(self) -> Path:
+        """Documents the seller sends in answer to the Q&A tracker, filed by the Librarian."""
+        return self.work_dir / "uploads"
+
+    @property
+    def seller_responses_dir(self) -> Path:
+        return self.data_dir / "seller_responses"
+
+    @property
     def meetings_dir(self) -> Path:
         return self.data_dir / "meetings"
 

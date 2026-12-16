@@ -76,7 +76,7 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-si
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
 .card h3 { margin: 0 0 4px; font-size: 14px; }
 .card .sub { color: var(--ink-2); font-size: 12px; margin-bottom: 10px; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
 .kpi .v { font-size: 28px; font-weight: 750; letter-spacing: -0.02em; }
 .kpi .l { color: var(--ink-2); font-size: 12px; }
@@ -293,3 +293,36 @@ tr.typed td { background: #fff6e0; }
 .chat .a .memo h3 { font-size: 13px; margin: 8px 0 4px; }
 .chat .a .memo li, .chat .a .memo p { font-size: 13px; }
 @media (max-width: 1000px) { .graph-wrap, .grid-live { grid-template-columns: 1fr; } }
+
+/* ---------- v4: seller Q&A loop and UAE rule pack ---------- */
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.qa-kpis { display: flex; gap: 10px; margin: 12px 0 14px; flex-wrap: wrap; }
+.qa-kpi { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.qa-kpi b { font-size: 18px; }
+.qa-st { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; white-space: nowrap; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.st-open { color: var(--ink-2); }
+.st-good { color: var(--good-ink); }
+.st-warn { color: #7a5600; }
+.st-bad { color: #a72a2b; }
+.qa-answer { margin-top: 6px; padding: 6px 8px; background: var(--surface-2, #f5f7fa); border-radius: 6px; font-size: 13px; }
+.qa-review { margin-top: 4px; padding: 6px 8px; border-left: 3px solid currentColor; font-size: 13px; }
+.qa-review b { color: var(--ink); }
+.qa-review { color: var(--ink); }
+.qa-review.st-good { border-left-color: var(--good); }
+.qa-review.st-warn { border-left-color: var(--warning, #f2a600); }
+.qa-review.st-bad { border-left-color: var(--critical); }
+.qa-input textarea { width: 100%; margin-top: 6px; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.qa-send { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 10px; }
+.meeting { border-top: 1px solid var(--line); padding: 8px 0; }
+.meeting summary { cursor: pointer; }
+.turn-line { font-size: 13px; padding: 4px 0 4px 8px; }
+.turn-line .spk { font-weight: 650; color: var(--ink-2); margin-right: 4px; }
+.turn-line .spk::after { content: ":"; }
+.rules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; margin-top: 12px; }
+.rule-h { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.rule-id { white-space: nowrap; flex-shrink: 0; font-family: ui-monospace, monospace; font-size: 11.5px; background: var(--surface-2, #eef2f7); padding: 2px 6px; border-radius: 4px; }
+.rows.params td:first-child { color: var(--ink-2); width: 42%; }
+.rows.params td { font-size: 12.5px; vertical-align: top; }
+.rule-src { margin-top: 8px; font-size: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.rule-cites { margin-top: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.small { font-size: 12px; }

@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, streamRun } from "./api";
 import { AgentFlow, type AgentState } from "./components/AgentFlow";
-import { ClaimsVsReality, CohortChange, Concentration, EbitdaBridge, Renewals, RevenueMix, RiskHeatmap } from "./components/Charts";
+import { ClaimsVsReality, CohortChange, Concentration, EbitdaBridge, PriceBridge, Renewals, RevenueMix, RiskHeatmap } from "./components/Charts";
 import { FindingDrawer, FindingsBoard } from "./components/Findings";
 import { GraphView } from "./components/GraphView";
-import { AuditTrail, DataRoom, Issues, Markdown } from "./components/Panels";
+import { AuditTrail, DataRoom, Markdown, RulesPanel, SellerQA } from "./components/Panels";
 import { ScoreGauge } from "./components/ScoreGauge";
 import { TooltipProvider } from "./components/Tooltip";
 import { AGENTS, KIND_LABEL, ROLES } from "./meta";
 import type { AgentEvent, Charts, ChatTurn, Finding, Snapshot } from "./types";
 
-const DEAL = "technova";
-const TABS = ["Overview", "Live team", "Findings", "Discrepancies & Q&A", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
+const DEAL = "najm";
+const TABS = ["Overview", "Live team", "Findings", "Seller Q&A", "UAE rules", "Knowledge graph", "Data room", "Memo", "Audit trail"] as const;
 type Tab = (typeof TABS)[number];
 const SUGGEST = [
   "What are the main EBITDA adjustments and change-of-control risks?",
-  "How exposed are we to the top 10 customers?",
-  "What did the CFO say about the security incident?",
-  "Is there a pension scheme deficit?",
+  "Does the free zone entity still qualify for 0% corporate tax?",
+  "Is the end-of-service gratuity fully provided?",
+  "What did the CFO say about the Emiratisation contributions?",
 ];
 
 function describe(e: AgentEvent): string | null {
@@ -31,6 +31,11 @@ function describe(e: AgentEvent): string | null {
     case "permission_denied": return `🔒 Permission boundary: ${e.detail}`;
     case "triage": return `Filed ${e.documents} documents; missing: ${(e.missing as string[]).join(", ") || "none"}`;
     case "decision": return e.message;
+    case "seller_answer": return `Seller answered: ${e.question?.question}`;
+    case "seller_answer_unmatched": return `Seller answer did not match an open question: ${e.about}`;
+    case "document_filed": return `📄 Filed ${e.file} in ${e.folder}`;
+    case "finding_updated": return `Re-checked: ${e.before} → ${e.finding.title}`;
+    case "answer_reviewed": return `${{ closed: "✓ Closed", reopened: "✕ Reopened", partial: "◐ Partly answered", needs_evidence: "! Needs evidence" }[e.outcome as string] || e.outcome}: ${e.reason}`;
     case "run_failed": return `Run failed: ${e.error}`;
     default: return null;
   }
@@ -69,7 +74,7 @@ export default function App() {
     if (e.type === "agent_status") setAgents((a) => ({ ...a, [e.agent]: { status: e.status, detail: e.detail } }));
     if (e.type === "finding_drafted") setFresh((s) => new Set(s).add(e.finding.finding_id));
     if (describe(e)) setFeed((f) => [e, ...f].slice(0, 200));
-    if (["finding_drafted", "verdict", "challenge", "memo", "discrepancy", "triage", "answer"].includes(e.type)) soon();
+    if (["finding_drafted", "verdict", "challenge", "memo", "discrepancy", "triage", "answer", "answer_reviewed", "finding_updated", "document_filed"].includes(e.type)) soon();
   }, [soon]);
 
   // Rebuild the flow diagram from a finished run's stored events.
@@ -85,6 +90,12 @@ export default function App() {
     setRunning(true); setAgents({}); setFeed([]); setFresh(new Set()); setTab("Live team");
     const { run_id } = await api.run(DEAL, role);
     streamRun(run_id, applyEvent, () => { setRunning(false); refresh(); });
+  };
+
+  const seller = async (answers?: { question_id: string; answer: string }[]) => {
+    setRunning(true); setFeed([]); setTab("Live team");
+    const { run_id } = answers ? await api.sellerAnswers(DEAL, answers, role) : await api.sellerSample(DEAL, role);
+    streamRun(run_id, applyEvent, () => { setRunning(false); refresh(); setTab("Seller Q&A"); });
   };
 
   const ask = async (question: string) => {
@@ -135,6 +146,7 @@ export default function App() {
             <div className="kpi"><div className="v">{verified.length}</div><div className="l">Findings past the guardrails</div><div className="d">{highs} high severity</div></div>
             <div className="kpi"><div className="v">{charts?.claims_vs_reality?.length ?? 0}</div><div className="l">Seller claims contradicted</div><div className="d">numbers that do not match the data room</div></div>
             <div className="kpi"><div className="v">{(snap?.triage?.missing as string[] | undefined)?.length ?? "–"}</div><div className="l">Request-list gaps</div><div className="d">not found in VDR</div></div>
+            <div className="kpi"><div className="v">{charts?.price_bridge ? `AED ${Math.round(charts.price_bridge.gap)}m` : "–"}</div><div className="l">Value gap vs SPA offer</div><div className="d">{charts?.price_bridge ? `at ${charts.price_bridge.implied_multiple}x on diligence EBITDA` : "Run the review"}</div></div>
           </div>
 
           <nav className="tabs">
@@ -151,14 +163,15 @@ export default function App() {
                 <>
                   <div className="grid-2">
                     <EbitdaBridge b={charts.ebitda_bridge} />
-                    {charts.heatmap && <RiskHeatmap h={charts.heatmap} />}
+                    {charts.price_bridge ? <PriceBridge p={charts.price_bridge} /> : charts.heatmap && <RiskHeatmap h={charts.heatmap} />}
                   </div>
+                  {charts.price_bridge && charts.heatmap && <div className="grid-2"><RiskHeatmap h={charts.heatmap} /><RevenueMix data={charts.revenue} /></div>}
                   <div className="grid-2">
                     <Concentration data={charts.concentration} />
                     <CohortChange data={charts.cohort} />
                   </div>
                   <div className="grid-2">
-                    <RevenueMix data={charts.revenue} />
+                    {!(charts.price_bridge && charts.heatmap) && <RevenueMix data={charts.revenue} />}
                     <Renewals data={charts.renewals} />
                   </div>
                 </>
@@ -183,7 +196,8 @@ export default function App() {
           )}
 
           {tab === "Findings" && snap && <FindingsBoard findings={findings} debates={snap.debates} fresh={fresh} onOpen={setOpen} />}
-          {tab === "Discrepancies & Q&A" && <Issues deal={DEAL} version={version} onOpenFinding={openById} />}
+          {tab === "Seller Q&A" && <SellerQA deal={DEAL} version={version} busy={running} onLoadRound={() => seller()} onSend={(a) => seller(a)} onOpenFinding={openById} />}
+          {tab === "UAE rules" && <RulesPanel findings={verified} onOpen={setOpen} />}
           {tab === "Knowledge graph" && <GraphView deal={DEAL} version={version} />}
           {tab === "Data room" && <DataRoom role={role} triage={snap?.triage ?? null} />}
           {tab === "Memo" && (
@@ -210,7 +224,7 @@ export default function App() {
           )}
           <div className="askrow">
             <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask(q)}
-              placeholder="Ask the Deal Lead, e.g. “What are the main EBITDA adjustments and change-of-control risks?”" />
+              placeholder="Ask the Deal Lead, e.g. “Is the end-of-service gratuity fully provided?”" />
             <button className="btn primary" onClick={() => ask(q)}>Ask</button>
           </div>
           <div className="suggest">{SUGGEST.map((s) => <button key={s} onClick={() => ask(s)}>{s}</button>)}</div>

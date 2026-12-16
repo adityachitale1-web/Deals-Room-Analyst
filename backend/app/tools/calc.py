@@ -54,7 +54,53 @@ def nrr(prior_arr: float, current_arr_same_customers: float) -> dict:
             "inputs": {"prior_arr": prior_arr, "current_arr": current_arr_same_customers}, "result": v}
 
 
-FUNCTIONS = {f.__name__: f for f in (pct, change_pct, cagr, margin, multiple, bridge, total, nrr)}
+def gratuity(employees: list[list[float]], days_first_5: float, days_after_5: float, daily_divisor: float,
+             cap_years: float, min_years: float) -> dict:
+    """End-of-service gratuity for a list of [years of service, monthly basic salary] (AED), in AED millions.
+    The rule parameters come from the jurisdiction's rule pack, never from the agent."""
+    amount = 0.0
+    for years, basic in employees:
+        if years < min_years:
+            continue
+        daily = basic / daily_divisor
+        days = days_first_5 * min(years, 5) + days_after_5 * max(years - 5, 0)
+        amount += min(daily * days, basic * 12 * cap_years)
+    return {"name": "gratuity", "formula": (f"Σ min(basic ÷ {daily_divisor:g} × ({days_first_5:g} days × first 5 years + "
+                                            f"{days_after_5:g} days × later years), {cap_years:g} years' basic) ÷ 1,000,000"),
+            "inputs": {"employees": len(employees), "days_first_5": days_first_5, "days_after_5": days_after_5,
+                       "daily_divisor": daily_divisor, "cap_years": cap_years, "min_years": min_years},
+            "result": _r(amount / 1e6)}
+
+
+def corporate_tax(taxable_income: float, rate_pct: float, zero_band: float) -> dict:
+    """Tax on taxable income (AED m) with a 0% band (AED m)."""
+    v = _r(max(taxable_income - zero_band, 0) * rate_pct / 100, 3)
+    return {"name": "corporate_tax", "formula": "max(taxable income − 0% band, 0) × rate",
+            "inputs": {"taxable_income": taxable_income, "rate_pct": rate_pct, "zero_band": zero_band}, "result": v}
+
+
+def de_minimis(non_qualifying: float, revenue: float, limit_pct: float, limit_abs: float) -> dict:
+    """Free zone de minimis test, amounts in AED m. Result is the headroom left under the lower limit (negative = failed)."""
+    limit = min(revenue * limit_pct / 100, limit_abs)
+    return {"name": "de_minimis", "formula": "min(revenue × limit %, absolute limit) − non-qualifying revenue",
+            "inputs": {"non_qualifying": non_qualifying, "revenue": revenue, "limit_pct": limit_pct, "limit_abs": limit_abs},
+            "result": _r(limit - non_qualifying), "limit": _r(limit), "passes": non_qualifying <= limit}
+
+
+def quota_shortfall(skilled_jobs: float, nationals: float, target_pct: float) -> dict:
+    """Positions short of a quota: required = floor(skilled jobs × target %), shortfall = required − filled."""
+    required = int(skilled_jobs * target_pct / 100)
+    return {"name": "quota_shortfall", "formula": "floor(skilled jobs × target %) − nationals in skilled jobs",
+            "inputs": {"skilled_jobs": skilled_jobs, "nationals": nationals, "target_pct": target_pct},
+            "required": required, "result": max(required - int(nationals), 0)}
+
+
+def product(a: float, b: float) -> dict:
+    return {"name": "product", "formula": "a × b", "inputs": {"a": a, "b": b}, "result": _r(a * b, 3)}
+
+
+FUNCTIONS = {f.__name__: f for f in (pct, change_pct, cagr, margin, multiple, bridge, total, nrr, gratuity,
+                                     corporate_tax, de_minimis, quota_shortfall, product)}
 
 
 def calc(name: str, **kwargs: Any) -> dict:

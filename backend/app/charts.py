@@ -3,55 +3,75 @@ and deal charts read shared deal memory, so the visuals and the findings can
 never disagree."""
 from __future__ import annotations
 
-from app.agents.playbook import ACTIVE, QOE
+from app.agents.playbook import QOE
 from app.memory.store import get_memory
+from app.rules import deal
 from app.tools.cells import read_cells
 from app.tools.sql import records
 
 SEVERITIES = ["High", "Medium", "Low"]
 
 
-def _ebitda_bridge() -> dict:
-    cells = {c["address"]: c for c in read_cells(QOE, "Adjustments", "A6:C16")["cells"]}
+def _ebitda_bridge(deal_id: str | None) -> dict:
+    """Reported -> management adjusted (from the QoE formulas) -> diligence adjusted (from the verified finding)."""
+    cells = {c["address"]: c for c in read_cells(QOE, "Adjustments", "A6:C18")["cells"]}
     summary = {c["address"]: c for c in read_cells(QOE, "Summary", "A8:B8")["cells"]}
     steps = [{"label": "Reported EBITDA", "value": cells["B6"]["num"], "kind": "start", "cell": "Adjustments!B6"}]
-    for r in range(9, 14):
+    for r in range(9, 16):
         if f"B{r}" in cells:
-            steps.append({"label": cells[f"A{r}"]["value"], "value": cells[f"B{r}"]["num"], "kind": "addback",
-                          "supported": f"C{r}" in cells, "cell": f"Adjustments!B{r}"})
-    return {"steps": steps, "formula_total": cells["B16"]["num"], "typed_summary": summary["B8"]["num"],
-            "diligence_adjustment": -14.2,
-            "diligence_total": round(cells["B6"]["num"] + sum(s["value"] for s in steps[1:] if s.get("supported")) - 14.2, 2)}
+            label = cells[f"A{r}"]["value"]
+            steps.append({"label": label, "value": cells[f"B{r}"]["num"], "kind": "addback",
+                          "supported": f"C{r}" in cells and "emiratisation" not in label.lower(), "cell": f"Adjustments!B{r}"})
+    out = {"steps": steps, "formula_total": cells["B18"]["num"], "typed_summary": summary["B8"]["num"],
+           "diligence": [], "diligence_total": None}
+    if deal_id:
+        f = next((f for f in get_memory().findings(deal_id) if f["check_id"] == "F-QOE-ADDBACKS" and f["status"] == "verified"), None)
+        if f:
+            m = f["metric"]
+            out["diligence"] = [{"label": "Related-party rent at market", "value": -m["rent_gap_aed_m"]}]
+            out["diligence_total"] = m["diligence_adjusted_aed_m"]
+    return out
+
+
+def _price_bridge(deal_id: str) -> dict | None:
+    from app.agents.memo import price_implications
+
+    px = price_implications(get_memory().findings(deal_id))
+    if not px:
+        return None
+    return {k: v for k, v in px.items() if k != "calcs"}
 
 
 def chart_data(deal_id: str | None = None) -> dict:
-    revenue = records("""SELECT period_quarter AS quarter, subcategory, ROUND(SUM(amount),1) AS amount
-        FROM financial_transactions WHERE category='Revenue' GROUP BY 1,2 ORDER BY 1,2""")
-    quarters: dict[str, dict] = {}
+    revenue = records("""SELECT month, customer_location AS channel, entity, ROUND(SUM(amount_aed_m),2) AS amount
+        FROM general_ledger WHERE category='Revenue' GROUP BY 1,2,3 ORDER BY 1""")
+    months: dict[str, dict] = {}
     for r in revenue:
-        q = quarters.setdefault(r["quarter"], {"quarter": r["quarter"].split(" ")[0]})
-        q[r["subcategory"]] = r["amount"]
+        q = months.setdefault(r["month"], {"month": r["month"]})
+        key = "FZE mainland (non-qualifying)" if r["entity"].endswith("FZE") and r["channel"] == "Mainland" else (
+            "Mainland (LLC)" if r["channel"] == "Mainland" else "Free zone and export (FZE)")
+        q[key] = round(q.get(key, 0) + r["amount"], 2)
 
-    concentration = records(f"""WITH r AS (SELECT customer_name, arr_inr_lakhs,
-        ROW_NUMBER() OVER (ORDER BY arr_inr_lakhs DESC) AS rank FROM customers WHERE {ACTIVE})
-        SELECT rank, customer_name AS customer, ROUND(arr_inr_lakhs/100, 1) AS arr_cr,
-        ROUND(100*SUM(arr_inr_lakhs) OVER (ORDER BY rank)/(SELECT SUM(arr_inr_lakhs) FROM r),1) AS cumulative_pct
+    concentration = records("""WITH r AS (SELECT customer_name, revenue_fy2025_aed_m AS rev,
+        ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rank FROM customers)
+        SELECT rank, customer_name AS customer, rev AS revenue,
+        ROUND(100*SUM(rev) OVER (ORDER BY rank)/(SELECT SUM(rev) FROM r),1) AS cumulative_pct
         FROM r WHERE rank <= 15 ORDER BY rank""")
 
-    cohort = records("""SELECT customer_name AS customer, ROUND(fy2024_25_arr/100,2) AS prior_cr,
-        ROUND(fy2025_26_arr/100,2) AS current_cr, yoy_change_pct FROM cohort_arr
-        ORDER BY yoy_change_pct ASC LIMIT 8""")
+    cohort = records("""SELECT customer_name AS customer, fy2024_revenue AS prior, fy2025_revenue AS current, yoy_change_pct
+        FROM cohort_revenue ORDER BY yoy_change_pct ASC LIMIT 8""")
 
-    renewals = records(f"""SELECT CASE WHEN contract_renewal_date < DATE '2026-03-31' THEN 'Past due'
-        WHEN contract_renewal_date < DATE '2026-09-30' THEN '0-6 months'
-        WHEN contract_renewal_date < DATE '2027-03-31' THEN '6-12 months'
-        ELSE 'Over 12 months' END AS bucket, ROUND(SUM(arr_inr_lakhs)/100,1) AS arr_cr, COUNT(*) AS customers
-        FROM customers WHERE {ACTIVE} GROUP BY 1""")
+    as_of = deal()["as_of"]
+    renewals = records(f"""SELECT CASE WHEN contract_end_date < DATE '{as_of}' THEN 'Past due'
+        WHEN contract_end_date < DATE '{as_of}' + INTERVAL 6 MONTH THEN '0-6 months'
+        WHEN contract_end_date < DATE '{as_of}' + INTERVAL 12 MONTH THEN '6-12 months'
+        ELSE 'Over 12 months' END AS bucket, ROUND(SUM(revenue_fy2025_aed_m),1) AS revenue, COUNT(*) AS customers
+        FROM customers GROUP BY 1""")
     order = ["Past due", "0-6 months", "6-12 months", "Over 12 months"]
     renewals.sort(key=lambda r: order.index(r["bucket"]))
 
-    out = {"revenue": list(quarters.values()), "concentration": concentration, "cohort": cohort,
-           "renewals": renewals, "ebitda_bridge": _ebitda_bridge()}
+    out = {"currency": deal()["currency"], "revenue": list(months.values()), "concentration": concentration,
+           "cohort": cohort, "renewals": renewals, "ebitda_bridge": _ebitda_bridge(deal_id)}
 
     if deal_id:
         mem = get_memory()
@@ -73,4 +93,5 @@ def chart_data(deal_id: str | None = None) -> dict:
                            "actual": d["value_b"], "claimed_by": a.get("asserted_by"), "actual_from": b.get("asserted_by"),
                            "severity": d["severity"]})
         out["claims_vs_reality"] = claims
+        out["price_bridge"] = _price_bridge(deal_id)
     return out

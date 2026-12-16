@@ -5,8 +5,8 @@ Before any specialist starts, the Librarian:
      Compliance & Security or Corporate,
   2. checks the room against a standard due-diligence request list,
      including a signed contract for each of the top 10 customers,
-  3. finds duplicate files and superseded drafts (SPA v3 "final" vs the
-     v4 redline) and says which version the team will rely on,
+  3. finds duplicate files and superseded drafts (SPA v2 "final" vs the
+     v3 redline) and says which version the team will rely on,
   4. lists hardcoded overrides found by the formula-aware spreadsheet reader,
   5. builds the base of the knowledge graph: the company, its documents,
      top customers, account managers, contracts and who is party to them.
@@ -21,42 +21,22 @@ from app.agents.context import emit, pace
 from app.agents.toolbelt import ToolBelt, doc_node, records
 from app.graphdb.store import get_graph
 from app.memory.store import get_memory
+from app.rules import company as company_name, deal, rules
 from app.tools.cells import overrides
 from app.vdr.ingest import connect
 
 AGENT = "librarian"
-ACTIVE = "account_status <> 'Churned'"
 
-# (request item, folder, filename regex). An empty regex marks a special rule below.
-REQUEST_LIST: list[tuple[str, str, str]] = [
-    ("Audited financial statements", "Financials", r"Audited_Financial"),
-    ("Quarterly management accounts", "Financials", r"Financial_Report"),
-    ("General ledger", "Financials", r"Financial_Transactions"),
-    ("Quality of earnings workbook", "Financials", r"QoE_Workbook"),
-    ("Customer list with ARR", "Commercial", r"Customers"),
-    ("Customer cohort / retention data", "Commercial", r"Cohort"),
-    ("Sales pipeline", "Commercial", r"Pipeline"),
-    ("Management presentation (CIM)", "Commercial", r"CIM|Management_Presentation"),
-    ("Customer contracts register", "Legal", r"Customer_Contracts"),
-    ("Signed contracts for the top 10 customers", "Legal", r""),
-    ("Supplier and partner agreements", "Legal", r"Supplier_Agreements|Partner_Agreement|Services_Agreement"),
-    ("Debt and financing agreements", "Legal", r"Facility_Agreement|Loan"),
-    ("Property leases", "Legal", r"Lease_"),
-    ("Share purchase agreement (executed)", "Legal", r""),
-    ("Tax filings and open disputes", "Tax", r"Tax_"),
-    ("Employment agreements for key executives", "HR", r"Employment_Agreement"),
-    ("Employee roster", "HR", r"Employees"),
-    ("Cap table and ESOP register", "Corporate", r"Cap_Table|ESOP_Register"),
-    ("Board minutes", "Corporate", r"Board_Minutes"),
-    ("Litigation and claims summary", "Legal", r"Litigation"),
-    ("Insurance policies", "Legal", r"Insurance"),
-    ("Audit findings tracker", "Compliance & Security", r"Audit_Findings"),
-    ("Security incident log", "Compliance & Security", r"Incidents"),
-    ("Information security policy", "Compliance & Security", r"ISMS"),
-]
+
+
+def request_list() -> list[tuple[str, str, str]]:
+    """The deal's standard request list plus the items the jurisdiction's rule pack adds."""
+    return [tuple(x) for x in deal()["request_list"]] + [tuple(x) for x in rules().get("request_list", [])]
+
 
 CONTRACT_TYPES = [("Customer_Agreements", "customer"), ("Supplier_Agreements", "supplier"), ("Leases", "lease"),
-                  ("Debt", "debt"), ("Employment_Agreements", "employment"), ("Transaction_Documents", "transaction")]
+                  ("Debt", "debt"), ("Employment_Agreements", "employment"), ("Transaction_Documents", "transaction"),
+                  ("Licences", "licence")]
 
 
 def _documents() -> list[dict]:
@@ -73,18 +53,16 @@ def _contract_type(path: str) -> str | None:
     return None
 
 
-def run_librarian(deal_id: str, run_id: str) -> dict:
+def run_librarian(deal_id: str, run_id: str, ask: bool = True) -> dict:
     mem, g = get_memory(), get_graph()
     emit("agent_status", AGENT, status="working", detail="Classifying uploads and checking the request list")
     with ToolBelt(deal_id, run_id, AGENT) as belt:
         docs = _documents()
         belt._log("inventory", {"source": "vdr.documents"}, {"documents": len(docs)}, [])
-        top = records(f"""SELECT customer_name, arr_inr_lakhs, account_manager_employee_id,
-                          ROW_NUMBER() OVER (ORDER BY arr_inr_lakhs DESC) AS arr_rank,
-                          ROUND(100*arr_inr_lakhs/SUM(arr_inr_lakhs) OVER (),2) AS arr_pct
-                          FROM customers WHERE {ACTIVE} QUALIFY arr_rank <= 20 ORDER BY arr_rank""")
-        ams = {r["employee_id"]: r["name"] for r in records(
-            "SELECT employee_id, first_name || ' ' || last_name AS name FROM employees")}
+        top = records("""SELECT customer_name, revenue_fy2025_aed_m, account_manager, billing_entity,
+                         ROW_NUMBER() OVER (ORDER BY revenue_fy2025_aed_m DESC) AS rev_rank,
+                         ROUND(100*revenue_fy2025_aed_m/SUM(revenue_fy2025_aed_m) OVER (),2) AS rev_pct
+                         FROM customers QUALIFY rev_rank <= 20 ORDER BY rev_rank""")
     pace()
 
     # 1. Folders
@@ -95,18 +73,19 @@ def run_librarian(deal_id: str, run_id: str) -> dict:
     # 2. Request list
     names = " ".join(d["path"] for d in docs)
     msa_parties = {d["counterparty"] for d in docs if _contract_type(d["path"]) == "customer" and d["counterparty"]}
-    top10 = [c for c in top if c["arr_rank"] <= 10]
+    top10 = [c for c in top if c["rev_rank"] <= 10]
     missing_msas = [c["customer_name"] for c in top10 if c["customer_name"] not in msa_parties]
     executed_spa = any(d["family"] == "SPA" and d["status"] == "executed" for d in docs)
     checklist = []
-    for item, folder, rx in REQUEST_LIST:
+    for item, folder, rx in request_list():
         if item.startswith("Signed contracts for the top 10"):
             ok = not missing_msas
             note = (f"{10 - len(missing_msas)} of 10 found; missing: {', '.join(missing_msas)}" if missing_msas
                     else "All 10 found")
         elif item.startswith("Share purchase agreement"):
             ok = executed_spa
-            note = "Only drafts: SPA v3 (marked final, unsigned) and SPA v4 (redline)" if not ok else "Executed version present"
+            drafts = [f"{d['file']} ({d['status_raw']})" for d in docs if d["family"] == "SPA"]
+            note = ("Only drafts: " + ", ".join(drafts)) if not ok else "Executed version present"
         else:
             hits = [d["file"] for d in docs if re.search(rx, d["path"], re.I)]
             ok, note = bool(hits), ", ".join(hits[:3]) if hits else "Not found in VDR"
@@ -129,7 +108,7 @@ def run_librarian(deal_id: str, run_id: str) -> dict:
     restricted = {a: sum(1 for d in docs if d["access"] == a) for a in ("clean_team", "hr_restricted")}
 
     # 5. Knowledge graph base
-    company = g.node(deal_id, "Company", "target", name="TechNova Inc.", role="target")
+    company = g.node(deal_id, "Company", "target", name=company_name(), role="target", jurisdiction=rules()["name"])
     doc_uid = {}
     for d in docs:
         uid = doc_node(deal_id, d["file"], d["path"], folder=d["folder"], category=d["category"], status=d["status"] or "",
@@ -144,11 +123,15 @@ def run_librarian(deal_id: str, run_id: str) -> dict:
             g.edge(doc_uid[d["doc_id"]], "DUPLICATE_OF", doc_uid[d["duplicate_of"]])
     cust_uid = {}
     for c in top:
-        uid = g.node(deal_id, "Customer", c["customer_name"], name=c["customer_name"], arr_rank=c["arr_rank"],
-                     arr_pct=c["arr_pct"], arr_inr_lakhs=c["arr_inr_lakhs"])
+        uid = g.node(deal_id, "Customer", c["customer_name"], name=c["customer_name"], rev_rank=c["rev_rank"],
+                     rev_pct=c["rev_pct"], revenue_aed_m=c["revenue_fy2025_aed_m"], billed_by=c["billing_entity"])
         cust_uid[c["customer_name"]] = uid
         g.edge(company, "SERVES", uid)
-        am = ams.get(c["account_manager_employee_id"])
+        ent = g.node(deal_id, "Entity", c["billing_entity"], name=c["billing_entity"],
+                     kind="free zone" if "FZE" in c["billing_entity"] else "mainland")
+        g.edge(company, "OWNS", ent)
+        g.edge(ent, "BILLS", uid)
+        am = c["account_manager"]
         if am:
             p = g.node(deal_id, "Person", am, name=am, role="Account manager")
             g.edge(p, "MANAGES", uid)
@@ -178,10 +161,10 @@ def run_librarian(deal_id: str, run_id: str) -> dict:
     g.flush()
 
     # Q&A tracker: ask the seller for everything missing.
-    for c in missing:
+    for c in (missing if ask else []):
         q = (f"Please upload the signed customer agreements for {', '.join(missing_msas)} (top 10 customers)."
              if c["item"].startswith("Signed contracts") else
-             "Please confirm whether an executed SPA exists; the room holds only drafts (v3 unsigned, v4 redline)."
+             "Please confirm whether an executed SPA exists; the room holds only drafts (v2 unsigned, v3 buyer redline)."
              if c["item"].startswith("Share purchase") else f"Please add to the data room: {c['item']}.")
         mem.add_question(deal_id, run_id, {"question": q, "category": "Missing document", "priority":
                                            "High" if c["item"].startswith("Signed contracts") else "Medium",

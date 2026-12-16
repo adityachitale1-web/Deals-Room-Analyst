@@ -1,25 +1,21 @@
 ---
 meeting_no: 1
 title: Management presentation
-date: 2026-03-12
-attendees: Rajesh Sharma (Chairman and MD), Arun Patel (CFO), Deal team
+date: 2026-01-20
+attendees: Khalid Al Faris (Chairman), Omar Al Faris (CEO), Priya Menon (CFO), Deal team
 ---
-**Rajesh Sharma (Chairman and MD):** Thank you for coming. TechNova is the leading SaaS analytics and AI orchestration platform in India, and we are growing revenue at over 23% a year.
+**Khalid Al Faris (Chairman):** Welcome. My father started this business with two trucks in 2008. Today Najm is the leading independent cold-chain platform in the UAE.
 
-**Arun Patel (CFO):** Q4 revenue was INR 847.3 crores, 4.2% ahead of budget, with an EBITDA margin of 23%. Subscription is about 78% of revenue, so the business is highly recurring.
+**Omar Al Faris (CEO):** Revenue grew to AED 489 million last year, and with the Abu Dhabi hub we plan 18% growth a year to 2028.
 
 **Deal team:** How concentrated is the customer base?
 
-**Arun Patel (CFO):** Very diversified. Our top 10 customers are only around 38% of revenue and no single customer is above 7%.
+**Priya Menon (CFO):** Very balanced. Oasis is our biggest account, but no customer is more than 12% of revenue, and the top ten are under half.
 
-**Deal team:** What does churn look like?
+**Deal team:** Most of the warehouses sit in the free zone entity. Can the FZE serve customers on the mainland?
 
-**Rajesh Sharma (Chairman and MD):** Churn is very low. We lost only two customers last year and gross churn is under 2%. Customer health is strong across the base.
+**Omar Al Faris (CEO):** Yes, the free zone licence covers all our customers. We have never had a question from the authority.
 
-**Deal team:** Where are you on SOC 2 and ISO 27001?
+**Deal team:** Are there any arrangements with the family we should know about?
 
-**Rajesh Sharma (Chairman and MD):** We are on track to cover all modules by December 2026. All critical audit items from last year are closed.
-
-**Deal team:** And the November security incident?
-
-**Arun Patel (CFO):** That is fully behind us. The vendor involved, VendorConnect, has been suspended and no customer data of any significance was lost.
+**Khalid Al Faris (Chairman):** The main warehouse belongs to a family company, and I lent the business some money when we expanded. Everything is on normal commercial terms.

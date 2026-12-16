@@ -1,59 +1,188 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { AGENTS, fmt } from "../meta";
-import type { AgentEvent, AuditEntry, Discrepancy, DocRow, Override, Question } from "../types";
+import type { AgentEvent, AuditEntry, Discrepancy, DocRow, Finding, Override, Question, RulePack, TimelineEntry } from "../types";
 
 const SEV_ICON: Record<string, string> = { High: "▲", Medium: "◆", Low: "●" };
 
-export function Issues({ deal, version, onOpenFinding }: { deal: string; version: number; onOpenFinding: (id: string) => void }) {
+const QA_STATUS: Record<string, { label: string; cls: string; icon: string }> = {
+  open: { label: "Open", cls: "st-open", icon: "○" },
+  answered: { label: "Answered, in review", cls: "st-open", icon: "…" },
+  closed: { label: "Closed", cls: "st-good", icon: "✓" },
+  partial: { label: "Partly answered", cls: "st-warn", icon: "◐" },
+  needs_evidence: { label: "Needs evidence", cls: "st-warn", icon: "!" },
+  reopened: { label: "Reopened", cls: "st-bad", icon: "✕" },
+};
+const DISC_STATUS: Record<string, { label: string; cls: string; icon: string }> = {
+  open: { label: "Open", cls: "st-open", icon: "○" },
+  resolved: { label: "Resolved by seller", cls: "st-good", icon: "✓" },
+  reopened: { label: "Reopened", cls: "st-bad", icon: "✕" },
+};
+
+function Status({ s, map }: { s: string; map: Record<string, { label: string; cls: string; icon: string }> }) {
+  const m = map[s] || { label: s, cls: "st-open", icon: "○" };
+  return <span className={`qa-st ${m.cls}`}><span aria-hidden>{m.icon}</span> {m.label}</span>;
+}
+
+/** Discrepancy log, the seller Q&A loop, and the meeting transcripts the claims came from. */
+export function SellerQA({ deal, version, busy, onLoadRound, onSend, onOpenFinding }: {
+  deal: string; version: number; busy: boolean;
+  onLoadRound: () => void; onSend: (answers: { question_id: string; answer: string }[]) => void; onOpenFinding: (id: string) => void;
+}) {
   const [discs, setDiscs] = useState<Discrepancy[]>([]);
   const [qs, setQs] = useState<Question[]>([]);
+  const [tl, setTl] = useState<TimelineEntry[]>([]);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [openQ, setOpenQ] = useState<string | null>(null);
   useEffect(() => {
     api.facts(deal).then((r) => setDiscs(r.discrepancies)).catch(() => {});
     api.questions(deal).then(setQs).catch(() => {});
+    api.timeline(deal).then(setTl).catch(() => {});
   }, [deal, version]);
+  const reviews = new Map<string, TimelineEntry>();
+  for (const t of tl) if (t.kind === "seller_review") reviews.set(t.meta.question_id, t);
+  const counts = qs.reduce<Record<string, number>>((a, q) => ({ ...a, [q.status]: (a[q.status] || 0) + 1 }), {});
+  const meetings = new Map<number, TimelineEntry[]>();
+  for (const t of tl) if (t.kind === "meeting" && t.meeting_no) meetings.set(t.meeting_no, [...(meetings.get(t.meeting_no) || []), t]);
+  const pending = Object.entries(draft).filter(([, v]) => v.trim()).map(([question_id, answer]) => ({ question_id, answer }));
   return (
-    <div className="grid-2 issues">
-      <div className="card">
-        <h3>Cross-document discrepancy log <span className="muted">{discs.length}</span></h3>
-        <div className="sub">Logged automatically by the fact store whenever a claim and the data room disagree beyond tolerance.</div>
-        {discs.length === 0 && <div className="empty">No discrepancies yet.</div>}
-        {discs.map((d) => (
-          <div key={d.disc_id} className="disc">
-            <div className="disc-h">
-              <span className={`sev ${d.severity}`}><span aria-hidden>{SEV_ICON[d.severity]}</span>{d.severity}</span>
-              <b>{d.label}</b>
-              {d.value_a !== null && <span className="muted">{fmt(d.value_a, d.unit)} → {fmt(d.value_b, d.unit)}</span>}
-            </div>
-            <div>{d.summary}</div>
-            {d.finding_id && <button className="link" onClick={() => onOpenFinding(d.finding_id!)}>Open the finding</button>}
-          </div>
-        ))}
-      </div>
+    <>
       <div className="card">
         <div className="card-head">
           <div>
-            <h3>Q&amp;A tracker <span className="muted">{qs.length}</span></h3>
-            <div className="sub">Follow-up questions for the seller's management: from discrepancies, missing documents and verified risks.</div>
+            <h3>Seller Q&amp;A loop</h3>
+            <div className="sub">Questions go to the seller; answers and documents come back in. The Librarian files the documents, the specialists re-run the checks they touch, and the Red Team decides whether each answer closes the issue or reopens it.</div>
           </div>
-          <a className="btn primary" href={`/api/deals/${deal}/questions.xlsx`} download>Export to Excel</a>
+          <div className="row-btns">
+            <a className="btn" href={`/api/deals/${deal}/questions.xlsx`} download>Export to Excel</a>
+            <button className="btn primary" disabled={busy || qs.length === 0} onClick={onLoadRound}>Load the seller's round-1 answers</button>
+          </div>
         </div>
+        <div className="qa-kpis">
+          {["open", "closed", "partial", "needs_evidence", "reopened"].map((k) => (
+            <div key={k} className="qa-kpi"><b>{counts[k] || 0}</b><Status s={k} map={QA_STATUS} /></div>
+          ))}
+        </div>
+        {qs.length === 0 && <div className="empty">Run the full review to raise questions for the seller.</div>}
         <table className="rows qa">
-          <thead><tr><th>#</th><th>Priority</th><th>Question</th><th>Category</th><th>Raised by</th></tr></thead>
+          <thead><tr><th>#</th><th>Priority</th><th>Question</th><th>Raised by</th><th>Status</th></tr></thead>
           <tbody>
-            {qs.map((q, i) => (
-              <tr key={q.question_id}>
-                <td>{i + 1}</td>
-                <td><span className={`sev ${q.priority}`}><span aria-hidden>{SEV_ICON[q.priority]}</span>{q.priority}</span></td>
-                <td>{q.question}</td>
-                <td>{q.category}</td>
-                <td>{AGENTS[q.owner]?.name || q.owner}</td>
-              </tr>
-            ))}
+            {qs.map((q, i) => {
+              const rv = reviews.get(q.question_id);
+              const expanded = openQ === q.question_id;
+              return (
+                <tr key={q.question_id} className={expanded ? "expanded" : ""}>
+                  <td>{i + 1}</td>
+                  <td><span className={`sev ${q.priority}`}><span aria-hidden>{SEV_ICON[q.priority]}</span>{q.priority}</span></td>
+                  <td>
+                    <div>{q.question}</div>
+                    {q.answer && <div className="qa-answer"><b>Seller:</b> {q.answer}</div>}
+                    {rv && <div className={`qa-review ${QA_STATUS[rv.meta.outcome]?.cls || ""}`}><b>Red Team:</b> {rv.text}</div>}
+                    {expanded && (
+                      <div className="qa-input">
+                        <textarea rows={2} placeholder="Type the seller's answer…" value={draft[q.question_id] || ""}
+                          onChange={(e) => setDraft((d) => ({ ...d, [q.question_id]: e.target.value }))} />
+                      </div>
+                    )}
+                    {!["closed"].includes(q.status) && (
+                      <button className="link" onClick={() => setOpenQ(expanded ? null : q.question_id)}>{expanded ? "Hide answer box" : "Answer as the seller"}</button>
+                    )}
+                  </td>
+                  <td>{AGENTS[q.owner]?.name || q.owner}</td>
+                  <td><Status s={q.status} map={QA_STATUS} /></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
+        {pending.length > 0 && (
+          <div className="qa-send">
+            <span>{pending.length} answer{pending.length > 1 ? "s" : ""} ready</span>
+            <button className="btn primary" disabled={busy} onClick={() => { onSend(pending); setDraft({}); setOpenQ(null); }}>Send to the Red Team</button>
+          </div>
+        )}
       </div>
-    </div>
+
+      <div className="grid-2 issues">
+        <div className="card">
+          <h3>Cross-document discrepancy log <span className="muted">{discs.length}</span></h3>
+          <div className="sub">Logged automatically by the fact store whenever a claim and the data room disagree beyond tolerance.</div>
+          {discs.length === 0 && <div className="empty">No discrepancies yet.</div>}
+          {discs.map((d) => (
+            <div key={d.disc_id} className="disc">
+              <div className="disc-h">
+                <span className={`sev ${d.severity}`}><span aria-hidden>{SEV_ICON[d.severity]}</span>{d.severity}</span>
+                <b>{d.label}</b>
+                {d.value_a !== null && <span className="muted">{fmt(d.value_a, d.unit)} → {fmt(d.value_b, d.unit)}</span>}
+                <Status s={d.status} map={DISC_STATUS} />
+              </div>
+              <div>{d.summary}</div>
+              {d.finding_id && <button className="link" onClick={() => onOpenFinding(d.finding_id!)}>Open the finding</button>}
+            </div>
+          ))}
+        </div>
+        <div className="card">
+          <h3>Meeting transcripts <span className="muted">{meetings.size}</span></h3>
+          <div className="sub">Management meetings, used as evidence. The Red Team tests what was said here against the data room.</div>
+          {meetings.size === 0 && <div className="empty">No transcripts loaded.</div>}
+          {[...meetings.entries()].map(([no, turns]) => (
+            <details key={no} className="meeting" open={no === 1}>
+              <summary><b>Meeting {no}:</b> {turns[0].meeting_title} <span className="muted">{turns[0].meta.date}</span></summary>
+              {turns.map((t) => (
+                <div key={t.entry_id} className="turn-line"><span className="spk">{t.speaker}</span> {t.text}</div>
+              ))}
+            </details>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The jurisdiction rule pack the agents load, with the findings that cite each rule. */
+export function RulesPanel({ findings, onOpen }: { findings: Finding[]; onOpen: (f: Finding) => void }) {
+  const [pack, setPack] = useState<RulePack | null>(null);
+  useEffect(() => { api.rules().then(setPack).catch(() => {}); }, []);
+  if (!pack) return <div className="card"><div className="empty">Loading the rule pack…</div></div>;
+  const r = pack.rules;
+  const sections = Object.entries(r).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v) && (v as any).id);
+  const citing = (id: string) => findings.filter((f) => f.evidence.some((e: any) => e.type === "rule" && e.rule_id === id));
+  const label = (k: string) => { const t = k.replace(/_pct$/, " (%)").replace(/_aed$/, " (AED)").replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
+  const show = (v: any): string => Array.isArray(v) ? v.map(show).join(", ") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}: ${show(x)}`).join("; ") : String(v);
+  return (
+    <>
+      <div className="card">
+        <h3>{r.name} <span className="muted">rule pack, checked {r.checked_on}</span></h3>
+        <div className="sub">The agents read local rules from this file instead of from the model's memory. Each finding that applies a rule cites it, with its source. Another country is a new pack, not new code.</div>
+      </div>
+      <div className="rules-grid">
+        {sections.map(([key, v]: [string, any]) => {
+          const cites = citing(v.id);
+          const params = Object.entries(v).filter(([k]) => !["id", "title", "sources", "summary", "notes", "note"].includes(k));
+          return (
+            <div key={key} className="card rule">
+              <div className="rule-h"><span className="rule-id">{v.id}</span><b>{v.title}</b></div>
+              {v.summary && <div className="sub">{v.summary}</div>}
+              <table className="rows params"><tbody>
+                {params.map(([k, x]) => <tr key={k}><td>{label(k)}</td><td>{show(x)}</td></tr>)}
+              </tbody></table>
+              {(v.notes || v.note) && <div className="muted small">{show(v.notes || v.note)}</div>}
+              {(v.sources || []).length > 0 && (
+                <div className="rule-src">Sources: {(v.sources as any[]).map((s, i) => {
+                  const url = typeof s === "string" ? s : s.url;
+                  const label = typeof s === "string" ? new URL(s).hostname : s.title || new URL(s.url).hostname;
+                  return <a key={i} href={url} target="_blank" rel="noreferrer">{label}</a>;
+                })}</div>
+              )}
+              <div className="rule-cites">
+                {cites.length === 0 ? <span className="muted">No finding cites this rule yet.</span> :
+                  cites.map((f) => <button key={f.finding_id} className="link" onClick={() => onOpen(f)}>{f.title}</button>)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
