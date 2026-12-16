@@ -7,6 +7,7 @@ import pytest
 
 os.environ["STEP_DELAY_S"] = "0"
 os.environ["OPENAI_API_KEY"] = ""  # tests always run the deterministic offline path
+os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["NEO4J_URI"] = ""       # and the local graph store
 os.environ["WORK_DIR"] = tempfile.mkdtemp(prefix="dra-test-")  # never touch the demo's index or uploads
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

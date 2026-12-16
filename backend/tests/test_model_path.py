@@ -81,7 +81,7 @@ print(json.dumps({
 
 
 def test_model_path_reads_verifies_and_judges():
-    env = {**os.environ, "STEP_DELAY_S": "0", "OPENAI_API_KEY": "", "NEO4J_URI": "", "WORK_DIR": tempfile.mkdtemp()}
+    env = {**os.environ, "STEP_DELAY_S": "0", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", "NEO4J_URI": "", "WORK_DIR": tempfile.mkdtemp()}
     r = subprocess.run([sys.executable, "-c", SCRIPT], cwd=ROOT / "backend", env=env, capture_output=True, text=True,
                        timeout=600)
     assert r.returncode == 0, r.stderr[-3000:]

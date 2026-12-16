@@ -90,7 +90,7 @@ plan in a 14% market; and a 9-11x ARR anchor against 6.5x peers.
    every contract. Each clause carries a checked quote and a page; unverified quotes stay out of the graph. The
    register is in the Data room tab.
 
-Set `OPENAI_API_KEY` (locally in `backend/.env`, on Streamlit in the app's Secrets) to turn on the model-driven parts.
+Set `ANTHROPIC_API_KEY` (locally in `backend/.env`, on Streamlit in the app's Secrets) to turn on the model-driven parts with Claude (default model `claude-opus-5-5`, change it with `ANTHROPIC_MODEL`). `OPENAI_API_KEY` still works as an alternative and is used only when no Anthropic key is set.
 
 The team runs as a LangGraph graph with two capped feedback loops: the Red Team sends weak findings back for
 rework, and the Deal Lead turns missed angles into a second plan round.
@@ -110,7 +110,7 @@ deal_lead_review → deal_lead_memo (IC memo, or the answer to a question)
   a formula belongs (for example Adjusted EBITDA typed as 88.0 over a bridge that computes 85.76) is flagged.
 - **Version metadata.** Each document carries its date, draft status, version, folder and counterparty. Searches
   use the latest version by default; superseded drafts only appear when a comparison is asked for.
-- **Hybrid retrieval.** BM25 keyword search plus dense vectors (OpenAI embeddings, or a local LSA model offline),
+- **Hybrid retrieval.** BM25 keyword search plus dense vectors (a local LSA model; OpenAI embeddings when OpenAI is the provider),
   merged by reciprocal rank fusion, with metadata filters. When nothing matches, the answer is
   **"Not found in VDR"** with the folders searched.
 
@@ -141,7 +141,7 @@ every tool call, which agent made it and which document versions it read.
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env            # optional: OPENAI_API_KEY, NEO4J_URI/USERNAME/PASSWORD
+cp .env.example .env            # optional: ANTHROPIC_API_KEY, NEO4J_URI/USERNAME/PASSWORD
 uvicorn app.main:app --reload   # http://localhost:8000
 cd ../frontend && npm install && npm run dev     # http://localhost:5173 (or npm run build; the backend serves it)
 
@@ -150,7 +150,7 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py  # http://localhost:8501
 ```
 
-Without an OpenAI key everything still runs: the checks, tools, graphs and guardrails are deterministic, and the
+Without a model key everything still runs: the checks, tools, graphs and guardrails are deterministic, and the
 LLM only adds plain-English wording, document classification for files the rules cannot place, ad-hoc SQL for
 open questions and extra Red Team claims.
 
@@ -160,7 +160,7 @@ open questions and extra Red Team claims.
 2. **Create app** → deploy from GitHub: repository `adityachitale1-web/deals-room-analyst`, your branch, main file
    `streamlit_app.py`. Under **Advanced settings** pick Python 3.12.
 3. In **Advanced settings → Secrets** paste the keys from `.streamlit/secrets.toml.example` with your values:
-   `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` (your Aura instance), and optionally `OPENAI_API_KEY`.
+   `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` (your Aura instance), and optionally `ANTHROPIC_API_KEY`.
 4. Deploy. The first start installs `requirements.txt` and indexes the sample deal (a minute or two).
 
 Notes: the app's disk is temporary, so uploaded deals and the local deal memory reset when the app restarts; the

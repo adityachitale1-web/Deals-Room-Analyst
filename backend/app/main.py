@@ -19,7 +19,7 @@ from app.charts import chart_data
 from app.config import REPO_ROOT, get_settings
 from app.data.meetings import ingest_meeting_text
 from app.graphdb.store import get_graph
-from app.llm import llm_available
+from app.llm import llm_available, model_label
 from app.memory.store import get_memory
 from app.rules import available_packs, deal, rules
 from app import workspace
@@ -90,7 +90,7 @@ def _redact(findings: list[dict], role: str) -> list[dict]:
 @app.get("/api/health")
 def health() -> dict:
     s = get_settings()
-    return {"ok": True, "llm": llm_available(), "model": s.openai_model_name if llm_available() else None,
+    return {"ok": True, "llm": llm_available(), "model": model_label(),
             "mode": "llm" if llm_available() else "offline", "graph": get_graph().status()}
 
 

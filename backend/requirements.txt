@@ -7,6 +7,7 @@ pydantic-settings>=2.6
 
 # Agents + LLM
 langgraph>=0.2.56
+anthropic>=2.22
 openai>=1.54
 
 # Data room

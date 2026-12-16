@@ -4,6 +4,7 @@ altair>=5
 pydantic>=2.9
 pydantic-settings>=2.6
 langgraph>=0.2.56
+anthropic>=2.22
 openai>=1.54
 duckdb>=1.1
 pandas>=2.2

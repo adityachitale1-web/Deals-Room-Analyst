@@ -8,7 +8,7 @@ The engine code is the same for every deal: only the folder changes.
 
     cd backend && python ../eval/run_eval.py                          # the UAE buyout (data/)
     python ../eval/run_eval.py --deal ../data/samples/ledgerly_uk     # the UK growth deal
-    OPENAI_API_KEY=sk-... python ../eval/run_eval.py                  # with the LLM
+    ANTHROPIC_API_KEY=sk-ant-... python ../eval/run_eval.py          # with Claude
 """
 from __future__ import annotations
 

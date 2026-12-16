@@ -1,7 +1,7 @@
 """Settings, read from environment variables or backend/.env.
 
 Every setting has a sensible default so the app runs with zero configuration.
-Without OPENAI_API_KEY the agents run in "offline mode": the analysis is still
+Without ANTHROPIC_API_KEY (or OPENAI_API_KEY) the agents run in "offline mode": the analysis is still
 real (SQL over the data room, document search, Red Team checks) but the
 narrative text comes from templates instead of an LLM.
 """
@@ -18,9 +18,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
 
+    # Model provider: Anthropic (Claude) is used when ANTHROPIC_API_KEY is set; OpenAI is the fallback option.
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_effort: str = "medium"  # low | medium | high | xhigh | max
     openai_api_key: str = ""
     openai_model_name: str = "gpt-5.4"
-    llm_timeout_s: float = 60.0
+    llm_timeout_s: float = 120.0
 
     langfuse_host: str | None = None
     langfuse_public_key: str | None = None
@@ -91,7 +95,17 @@ class Settings(BaseSettings):
 
     @property
     def llm_enabled(self) -> bool:
-        return bool(self.openai_api_key)
+        return bool(self.anthropic_api_key or self.openai_api_key)
+
+    @property
+    def llm_provider(self) -> str:
+        if self.anthropic_api_key:
+            return "anthropic"
+        return "openai" if self.openai_api_key else ""
+
+    @property
+    def llm_model(self) -> str:
+        return {"anthropic": self.anthropic_model, "openai": self.openai_model_name}.get(self.llm_provider, "")
 
 
 @lru_cache(maxsize=1)

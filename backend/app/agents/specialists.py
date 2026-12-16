@@ -125,7 +125,7 @@ def _adhoc(owner: str, question: str) -> dict:
     return {"title": f"Document lead: {question[:80]}", "kind": "observation", "severity": "Low",
             "claim": f"The closest passage is in {top['file']}" + (f" (page {top['page']})" if top.get("page") else "")
                      + f": \"{top['quote'][:240]}\"",
-            "so_what": "This is a document lead, not a computed result. With an OpenAI key the specialist writes a query for it.",
+            "so_what": "This is a document lead, not a computed result. With a model key (Claude or OpenAI) the specialist writes a query for it.",
             "metric": {}, "evidence": [{**h, "note": "Hybrid search hit"} for h in res["results"][:2]]}
 
 

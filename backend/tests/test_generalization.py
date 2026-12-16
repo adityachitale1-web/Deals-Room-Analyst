@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ENV = {**os.environ, "STEP_DELAY_S": "0", "OPENAI_API_KEY": "", "NEO4J_URI": ""}
+ENV = {**os.environ, "STEP_DELAY_S": "0", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", "NEO4J_URI": ""}
 
 
 def _run(args: list[str], work: str) -> subprocess.CompletedProcess:
