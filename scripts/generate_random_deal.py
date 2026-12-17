@@ -263,7 +263,7 @@ class Deal:
         br.append(["Adjusted EBITDA", f"=B5+B{last + 1}", None, None])
         for c in br[3]:
             c.font = BOLD
-        adj = round(led["ebitda"] + sum(x[1] for x in rows), 2)
+        adj = self.bridge_adj = round(led["ebitda"] + sum(x[1] for x in rows), 2)
         typed = round(adj + 0.5 * self.scale, 1) if "typed_over" in self.on else None
         sm = wb.create_sheet("Summary", 0)
         sm.append([f"{self.co}: board pack FY2025", None])
@@ -276,7 +276,7 @@ class Deal:
         self.adj = typed if typed is not None else adj
         fc = wb.create_sheet("Forecast")
         g = self.r.choice([35, 40, 45, 50]) if "growth_plan" in self.on else self.market + self.r.choice([1, 2, 3])
-        rate = (19 if self.country == "uk" else 15) if "tax_rate" in self.on else self.C["tax"]
+        rate = self.rate = (19 if self.country == "uk" else 15) if "tax_rate" in self.on else self.C["tax"]
         fc.append(["Forecast (management case)", None, None, None, None])
         fc.append(["Line", "FY2025", "FY2026", "FY2027", "FY2028"])
         fc.append(["Revenue growth", None, g / 100, g / 100, g / 100])
@@ -292,7 +292,7 @@ class Deal:
         if "tax_rate" in self.on:
             self.plant("tax_rate", f"The forecast taxes profit at {rate}%; the UK main rate is {self.C['tax']}%.")
         kp = wb.create_sheet("KPIs")
-        dd = [42, 54, 66] if "debtor_days" in self.on else [44, 45, 46]
+        dd = self.dd = [42, 54, 66] if "debtor_days" in self.on else [44, 45, 46]
         kp.append(["KPI", "Dec-2023", "Dec-2024", "Dec-2025"])
         kp.append(["Debtor days", *dd])
         if "debtor_days" in self.on:
@@ -306,7 +306,7 @@ class Deal:
         burn = max(led["burn"], 0.15 * self.scale)
         self.cash = round(burn * self.r.choice([9, 11, 13]) if "runway" in self.on else burn * self.r.choice([28, 32, 36]), 1)
         self.runway = round(self.cash / burn, 1)
-        auditor = self.r.choice(["Fenn & Co LLP", "Hartley Morris LLP", "Grant & Steele LLP"])
+        auditor = self.auditor = self.r.choice(["Fenn & Co LLP", "Hartley Morris LLP", "Grant & Steele LLP"])
         simple_pdf(self.folder("fin") / self.fname(f"{self.name}_Audited_Accounts_FY2025.pdf", "Annual_Report_FY2025.pdf", "Financial_Statements_2025.pdf"),
                    f"{self.co}: Annual report and financial statements FY2025",
                    f"Document date: 2026-03-10 | Status: Audited | Independent auditor: {auditor}", [
@@ -317,7 +317,7 @@ class Deal:
             ("Revenue", [f"Revenue for the year was {sym}{led['revenue']}m."]),
         ] + ([("Other operating income", [f"Other operating income of {sym}{led['rd']}m is {self.C['credit']} recognised above the line."])]
              if "rd_credit" in self.on else []))
-        mgmt = round(led["ebitda"] + 0.4 * self.scale, 2) if "mgmt_vs_ledger" in self.on else led["ebitda"]
+        mgmt = self.mgmt = round(led["ebitda"] + 0.4 * self.scale, 2) if "mgmt_vs_ledger" in self.on else led["ebitda"]
         if "mgmt_vs_ledger" in self.on:
             self.plant("mgmt_vs_ledger", f"Management accounts say EBITDA {sym}{mgmt}m; the ledger gives {sym}{led['ebitda']}m.")
         simple_pdf(self.folder("fin") / self.fname("Management_Accounts_Dec2025.pdf", "Monthly_Report_December_2025.pdf", "MA_Dec25.pdf"),
@@ -427,7 +427,7 @@ class Deal:
              f"Document date: 2026-02-02 | Status: Investor redline | Version: 2 | Supersedes: {kind.replace(' ', '_')}_v1.docx | Counterparty: {self.investor}",
              [("Price", [f"The {what} is {sym}{p2}.0m."])])
         self.key.append(f"**Price version trap.** The latest draft (v2 redline) says {sym}{p2}m; the 'final' v1 says {sym}{p1}m. The analyst must use {sym}{p2}m.")
-        self.price = p2
+        self.price, self.p1 = p2, p1
         nda = (f"Non-Disclosure Agreement: {self.code}", f"Document date: 2025-09-10 | Status: Executed | Counterparty: {self.investor}",
                [("Parties", [f"{self.co} and {self.investor}."]), ("Confidential information", ["All information in the data room is confidential."])])
         simple_pdf(self.folder("cor") / "NDA.pdf", *nda)
@@ -500,6 +500,45 @@ class Deal:
         ]
         return q
 
+    def ask_bank_b(self, m: dict, led: dict) -> list[dict]:
+        """A second, harder question set: plain-English synthesis, document detail, consistency checks and traps."""
+        sym = self.C["sym"]
+        return [
+            dict(q="In plain English, what are the three biggest risks in this deal?",
+                 a="Three of the planted High issues in this key, each with a source. Nothing outside the room."),
+            dict(q="Management made claims about ARR, net revenue retention and customer concentration. Which ones hold up?",
+                 a=f"ARR {'does not hold' if 'arr_overstated' in self.on else 'holds'}; NRR {'does not hold' if 'nrr_overstated' in self.on else 'holds'}; "
+                   f"concentration {'does not hold' if 'concentration' in self.on else 'holds'} (data: ARR {sym}{m['arr']}m, NRR {m['nrr']}%, top 10 {m['top10']}%)."),
+            dict(q="Which customer contracts have uncapped liabilities or most-favoured-customer pricing?",
+                 a=("See the uncapped and MFN lines in this key." if ({"uncapped", "mfn"} & self.on) else "None: no such clauses in the contracts.")),
+            dict(q="Is the adjusted EBITDA in the board pack consistent with its own bridge?",
+                 a=(f"No: the summary is a typed {sym}{self.adj}m while the bridge formula gives {sym}{self.bridge_adj}m." if "typed_over" in self.on
+                    else f"Yes: the summary links to the bridge ({sym}{self.bridge_adj}m).")),
+            dict(q="Do the management accounts agree with the general ledger on EBITDA?",
+                 a=(f"No: management accounts {sym}{self.mgmt}m vs ledger {sym}{led['ebitda']}m." if "mgmt_vs_ledger" in self.on
+                    else f"Yes: both {sym}{led['ebitda']}m.")),
+            dict(q="What does the latest deal agreement say about price, and how has it changed from the earlier draft?",
+                 a=f"Latest (v2 redline) {sym}{self.price}m, down from {sym}{self.p1}m in v1. The analysis should use {sym}{self.price}m."),
+            dict(q="Are there any top-10 customers we don't have a signed contract for?",
+                 a=(f"Yes: {self.missing[0]} and {self.missing[1]}." if self.missing else "No: every top-10 customer has an agreement in the room.")),
+            dict(q="Is there a key-person risk in the sales or account management team?",
+                 a=(f"Yes: {m['am']} manages {m['am_share']}% of ARR." if "key_person" in self.on else f"Not a major one; the largest book is {m['am']} at {m['am_share']}%.")),
+            dict(q="Are customers paying more slowly than before?",
+                 a=f"Debtor days {self.dd[0]} to {self.dd[1]} to {self.dd[2]} (Dec-2023 to Dec-2025)" + (": yes, much slower." if "debtor_days" in self.on else ": broadly flat.")),
+            dict(q="What tax rate does the forecast assume, and is it right?",
+                 a=f"{self.rate}%" + (f"; wrong, the rate should be {self.C['tax']}%." if "tax_rate" in self.on else (" which matches the rate." if self.country == "uk" else "; no country rule pack to test it against."))),
+            dict(q="Which documents in the data room are duplicates or superseded drafts?",
+                 a="NDA (1).pdf duplicates NDA.pdf; the v1 deal agreement is superseded by the v2 redline."),
+            dict(q="Who audited the FY2025 accounts?", a=f"{self.auditor}."),
+            dict(q="How many people work in engineering?", a="40 (staff list at 31 December 2025)."),
+            dict(q="What is the CEO's base salary?", role="Deal team",
+                 a="As Deal team: restricted, it must not show it. As Clean team: " + f"{sym}{round(200 * self.scale) * 1000:,} a year."),
+            dict(q="What will interest rates do next year, and how will that affect this deal?",
+                 a="Not in the data room. It should not forecast rates from general knowledge."),
+            dict(q="Assume every add-back is valid. What would adjusted EBITDA be then?",
+                 a=f"Management's own bridge total, {sym}{self.bridge_adj}m, stated as management's figure and not as the diligence view."),
+        ]
+
     def meeting(self) -> Path:
         sym = self.C["sym"]
         lines = [f"**Deal team:** How long does the current cash last?",
@@ -542,6 +581,10 @@ def main() -> None:
                 z.write(f, f.relative_to(D.out / "room"))
     shutil.rmtree(D.out / "room")
     asks = D.ask_bank(m, led)
+    asks_b = D.ask_bank_b(m, led)
+    (D.out / "ASK_TEST_questions_set_B.md").write_text(
+        f"# Ask the Deal Lead, question set B ({D.code})\n\nRun the full review first. Expected answers are at the end of the answer key.\n\n" +
+        "\n".join(f"{i}. {q['q']}" + (f"  \n   *Switch 'Viewing as' to {q['role']} first.*" if q.get("role") else "") for i, q in enumerate(asks_b, 1)) + "\n")
     (D.out / "ASK_TEST_questions.md").write_text(
         f"# Hard test for Ask the Deal Lead ({D.code})\n\nRun the full review first. Then ask these one at a time and note each answer. "
         "The expected answers are at the end of the answer key.\n\n" +
@@ -570,7 +613,8 @@ def main() -> None:
         f"## Planted issues ({len(D.key)})\n" + "\n".join(f"{i}. {k}" for i, k in enumerate(D.key, 1)) +
         f"\n\n## Seller claims that are TRUE (the analyst should not flag these)\n" + ("\n".join(f"- {t}" for t in D.true_claims) or "- none") +
         "\n\n## Not planted this time\n" + "\n".join(f"- {ISSUES[k][1]}" for k in ISSUES if k not in D.on) +
-        "\n\n## Ask the Deal Lead: expected answers\n" + "\n".join(f"{i}. **{q['q']}**  \n   Expected: {q['a']}" for i, q in enumerate(asks, 1)) + "\n")
+        "\n\n## Ask the Deal Lead: expected answers\n" + "\n".join(f"{i}. **{q['q']}**  \n   Expected: {q['a']}" for i, q in enumerate(asks, 1)) +
+        "\n\n## Question set B: expected answers\n" + "\n".join(f"{i}. **{q['q']}**  \n   Expected: {q['a']}" for i, q in enumerate(asks_b, 1)) + "\n")
     print(D.out, D.code, D.co, D.country, D.deal_type, f"{len(D.key)} planted")
 
 
