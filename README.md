@@ -10,6 +10,12 @@ in which every number links back to a file, page or cell. Ask it questions in pl
 It runs two ways on the same Python engine: a **React dashboard** served by FastAPI, and a **Streamlit app**
 (`streamlit_app.py`) that can be hosted on Streamlit Community Cloud.
 
+## Architecture
+
+![End-to-end architecture](docs/architecture.png)
+
+The source page is [docs/architecture.html](docs/architecture.html).
+
 ## How it handles any deal
 
 - **Upload section.** Create a deal from the dashboard (or the Streamlit sidebar): name, target, investor, deal
