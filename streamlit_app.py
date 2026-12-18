@@ -43,6 +43,7 @@ from app import workspace  # noqa: E402
 from app.agents.trace import AGENT_NAMES  # noqa: E402
 from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
+from app import impact, value  # noqa: E402
 from app.llm import llm_available, model_label  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
 from app.orchestration.runner import active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
@@ -388,6 +389,24 @@ def page_home() -> None:
                            ("interactions", "How the agents worked together"),
                            ("dataroom", "Documents and contract clauses")):
             st.page_link(PAGES[key], label=label, icon=PAGES[key].icon)
+    _value_strip()
+
+
+def _value_strip() -> None:
+    v = value.estimate(DEAL, st.session_state.get("value_overrides"))
+    if not v:
+        return
+    with _section("Value of this review", "Estimated time a person would need for the same first pass. Assumptions are editable "
+                  "under Impact and accuracy."):
+        k = st.columns(4)
+        k[0].metric("By hand (estimate)", f"{v['manual_hours']} h", f"about {v['manual_days']} working days", delta_color="off", delta_arrow="off", border=True)
+        k[1].metric("Agents took", f"{v['agent_minutes']} min" if v["agent_minutes"] is not None else "–",
+                    f"+ {v['human_check_hours']} h for a person to check", delta_color="off", delta_arrow="off", border=True)
+        k[2].metric("Time saved", f"{v['hours_saved']} h", f"{v['days_saved']} days", delta_color="off", delta_arrow="off", border=True)
+        k[3].metric("Cost saved (estimate)", f"USD {v['cost_saved_usd']:,}", f"at USD {v['assumptions']['hourly_cost_usd']}/h",
+                    delta_color="off", delta_arrow="off", border=True)
+        st.page_link(PAGES["impact"], label="How this is worked out, accuracy on unseen deals and practitioner feedback",
+                     icon=":material/arrow_forward:")
 
 
 def page_upload() -> None:
@@ -652,7 +671,8 @@ def page_findings() -> None:
                 st.write(fd["claim"])
                 if fd.get("so_what"):
                     st.info(f"**So what:** {fd['so_what']}")
-                st.caption(f"Check {fd['check_id']}")
+                _verdict_box(fd)
+                st.caption(f"Check {fd['check_id']} · evidence")
                 for ev in fd.get("evidence") or []:
                     where = " · ".join(str(x) for x in (ev.get("file"), f"p.{ev['page']}" if ev.get("page") else None,
                                                         f"{ev.get('sheet')}!{ev.get('range')}" if ev.get("sheet") else None) if x)
@@ -664,6 +684,28 @@ def page_findings() -> None:
                         st.markdown(f"> {ev['quote']}  \n_{where}_")
                     elif ev.get("note"):
                         st.caption(f"{ev.get('note')} {where}")
+
+
+VERDICTS = {"agree": "Agree", "disagree": "Disagree", "unsure": "Not sure"}
+
+
+def _verdict_box(fd: dict) -> None:
+    """Practitioner feedback: a reviewer marks whether the finding is right. Kept across reviews."""
+    mine = next((f for f in reversed(mem.feedback(DEAL)) if f["finding_id"] == fd["finding_id"]
+                 and f["reviewer"] == ROLE_LABELS[role]), None)
+    with st.container(border=True):
+        st.markdown("<div class='dra-note'>Is this finding right? Your verdict is used to measure the team's accuracy "
+                    "(Overview › Impact and accuracy).</div>", unsafe_allow_html=True)
+        a, b, c = st.columns([1.6, 2.4, 0.8], vertical_alignment="bottom")
+        v = a.segmented_control("Verdict", list(VERDICTS), format_func=VERDICTS.get, key=f"v_{fd['finding_id']}",
+                                default=mine["verdict"] if mine else None, label_visibility="collapsed")
+        note = b.text_input("Why (optional)", value=(mine or {}).get("comment") or "", key=f"vn_{fd['finding_id']}",
+                            label_visibility="collapsed", placeholder="Why? (optional)")
+        if c.button("Save", key=f"vs_{fd['finding_id']}", disabled=not v, width="stretch"):
+            mem.add_feedback(DEAL, fd, v, note, ROLE_LABELS[role])
+            st.toast("Verdict saved", icon=":material/check:")
+        if mine:
+            st.caption(f"Saved: {VERDICTS[mine['verdict']]}" + (f" · {mine['comment']}" if mine.get("comment") else ""))
 
 
 # ------------------------------------------------------------------ seller Q&A
@@ -917,6 +959,118 @@ def page_ask() -> None:
                 _ask_and_show(q)
 
 
+def page_impact() -> None:
+    _deal_header("Impact and accuracy", "What the review is worth, how accurate the team is on deals it has never seen, "
+                 "and what practitioners say about it.")
+    t1, t2, t3 = st.tabs(["Time and cost saved", "Accuracy on unseen deals", "Practitioner feedback"])
+    with t1:
+        A = value.assumptions()
+        ov = st.session_state.setdefault("value_overrides", {})
+        left, right = st.columns([1.1, 1.4], gap="large")
+        with left, _section("Assumptions", "Defaults are estimates for a first-pass review by an associate, not measured "
+                            "benchmarks. Change them to match your firm, or replace them with figures from interviews."):
+            fields = [("minutes_per_document", "Minutes to read and log one document"),
+                      ("minutes_per_analysis", "Minutes to build one analysis by hand"),
+                      ("minutes_per_claim_check", "Minutes to test one seller claim"),
+                      ("minutes_to_review_finding", "Minutes for a person to check one agent finding"),
+                      ("minutes_to_review_question", "Minutes to check one drafted seller question"),
+                      ("hourly_cost_usd", "Loaded associate cost per hour (USD)"),
+                      ("hours_per_day", "Working hours per day")]
+            for k, label in fields:
+                ov[k] = st.number_input(label, min_value=0.0, value=float(ov.get(k, A[k])), step=1.0, key=f"as_{k}")
+            if st.button("Reset to defaults"):
+                st.session_state["value_overrides"] = {}
+                st.rerun()
+        v = value.estimate(DEAL, ov)
+        with right:
+            if not v:
+                st.info("Run the full review on the Deal summary page first.")
+            else:
+                with _section("This deal"):
+                    st.dataframe(pd.DataFrame([
+                        {"Work": "Read and log documents", "Count": v["documents"], "Minutes each": ov["minutes_per_document"]},
+                        {"Work": "Analyses (checks and open questions)", "Count": v["analyses"], "Minutes each": ov["minutes_per_analysis"]},
+                        {"Work": "Seller claims found contradicted", "Count": v["claims_contradicted"], "Minutes each": ov["minutes_per_claim_check"]},
+                    ]), hide_index=True, width="stretch")
+                    k = st.columns(2)
+                    k[0].metric("By hand", f"{v['manual_hours']} h", f"{v['manual_days']} days", delta_color="off", delta_arrow="off", border=True)
+                    k[1].metric("With the agents", f"{v['human_check_hours']} h",
+                                f"checking {v['findings']} findings, {v['questions']} questions",
+                                delta_color="off", delta_arrow="off", border=True)
+                    k = st.columns(2)
+                    k[0].metric("Time saved", f"{v['hours_saved']} h", f"{v['days_saved']} working days", delta_color="off", delta_arrow="off", border=True)
+                    k[1].metric("Cost saved", f"USD {v['cost_saved_usd']:,}", delta_color="off", delta_arrow="off", border=True)
+                st.caption(A["context"]["text"] + f" [Source]({A['context']['source']}), checked {A['context']['checked']}.")
+    with t2:
+        u = impact.unseen_eval()
+        if not u:
+            st.info("No results yet. Run `python eval/run_unseen.py` from the backend folder.")
+        else:
+            S = u["summary"]
+            st.markdown(f"**{S['deals']} fictional deals the team had never seen**, each with new company names, folder layouts, "
+                        f"file names, column headers, size, country and deal type, and a random mix of 21 issue types planted "
+                        f"(the rest left clean). Run {S['run_at']}, {S['model']}.")
+            k = st.columns(4)
+            k[0].metric("Issues caught", f"{round(100 * S['recall'])}%", f"{S['caught']} of {S['planted']} planted", delta_color="off", delta_arrow="off", border=True)
+            k[1].metric("Missed", S["missed"], delta_color="off", delta_arrow="off", border=True)
+            k[2].metric("False alarms", S["false_alarms"], f"{round(100 * S['false_alarm_rate'], 1)}% of clean cases", delta_color="off", delta_arrow="off", border=True)
+            k[3].metric("Precision", f"{round(100 * S['precision'])}%", "alarms that were real", delta_color="off", delta_arrow="off", border=True)
+            rows = [{"Issue": b["label"], "Planted in": b["planted"], "Caught": b["caught"],
+                     "Caught %": round(100 * b["caught"] / b["planted"]) if b["planted"] else None,
+                     "False alarms": b["false_alarms"]} for b in u["by_issue"].values()]
+            with _section("By issue type", "Sorted with the weakest first. These are the gaps to fix next."):
+                st.dataframe(pd.DataFrame(sorted(rows, key=lambda r: (r["Caught %"] if r["Caught %"] is not None else 101))),
+                             hide_index=True, width="stretch")
+            st.caption("Caught = raised as a Medium or High finding, or logged as a contradicted seller claim. "
+                       "Scored automatically by eval/run_unseen.py against each deal's answer key.")
+    with t3:
+        fbs = impact.feedback_summary()
+        k = st.columns(3)
+        k[0].metric("Findings rated by reviewers", fbs["total"], border=True)
+        k[1].metric("Reviewers agreed", f"{fbs['agree_rate']}%" if fbs["agree_rate"] is not None else "–",
+                    f"{fbs['agree']} agree, {fbs['disagree']} disagree, {fbs['unsure']} not sure", delta_color="off", delta_arrow="off", border=True)
+        ivs = impact.interviews()
+        k[2].metric("Practitioner interviews", len(ivs), border=True)
+        if fbs["by_check"]:
+            with _section("Reviewer verdicts by check", "Rate findings on the Findings page. Checks with disagreements come first."):
+                st.dataframe(pd.DataFrame(fbs["by_check"]).rename(columns={"check": "Check", "title": "Latest finding", "agree": "Agree",
+                                                                           "disagree": "Disagree", "unsure": "Not sure"}),
+                             hide_index=True, width="stretch")
+                st.download_button("Download all verdicts (CSV)", pd.DataFrame(fbs["rows"]).to_csv(index=False),
+                                   "finding_feedback.csv", "text/csv")
+        with _section("What practitioners said"):
+            if not ivs:
+                st.caption("No interviews logged yet. Add one below after each call.")
+            for r in ivs:
+                with st.container(border=True):
+                    if r.get("quote"):
+                        st.markdown(f"> {r['quote']}")
+                    st.markdown(f"**{r['shown_as']}**" + (f" · {r['held_on']}" if r.get("held_on") else ""))
+                    if r.get("pain_points"):
+                        st.caption(f"Pain points: {r['pain_points']}")
+                    if r.get("what_changed"):
+                        st.markdown(f":green[**What we changed:**] {r['what_changed']}")
+            if ivs:
+                st.download_button("Download interviews (YAML for data/feedback/interviews.yaml)", impact.interviews_yaml(ivs),
+                                   "interviews.yaml", "text/yaml")
+        with st.expander("Log an interview"), st.form("iv_form", clear_on_submit=True):
+            a, b = st.columns(2)
+            person = a.text_input("Name")
+            role_ = b.text_input("Role", placeholder="e.g. Vice President, private equity")
+            firm = a.text_input("Firm type", placeholder="e.g. Mid-market PE fund, Big 4 transaction services")
+            held = b.date_input("Date", value=None)
+            quote = st.text_area("Quote", height=70)
+            pains = st.text_input("Pain points they described")
+            changed = st.text_input("What we changed because of it")
+            consent = st.checkbox("They agreed to be quoted by name")
+            if st.form_submit_button("Save interview", type="primary") and (quote or pains):
+                mem.add_interview({"person": person, "role": role_, "firm_type": firm, "held_on": str(held or ""), "quote": quote,
+                                   "pain_points": pains, "what_changed": changed, "consent_to_quote": consent})
+                st.rerun()
+        st.caption("Interviews and verdicts added in the app are kept on this server only and can be lost when the app restarts. "
+                   "Download them and commit interviews to data/feedback/interviews.yaml to keep them.")
+
+
 # ------------------------------------------------------------------ navigation
 def _version() -> str:
     import subprocess
@@ -931,6 +1085,7 @@ def _version() -> str:
 PAGES = {
     "ask": st.Page(page_ask, title="Ask the Analyst", icon=":material/forum:", url_path="ask"),
     "home": st.Page(page_home, title="Deal summary", icon=":material/dashboard:", default=True),
+    "impact": st.Page(page_impact, title="Impact and accuracy", icon=":material/trending_up:", url_path="impact"),
     "memo": st.Page(page_memo, title="IC memo", icon=":material/description:", url_path="memo"),
     "findings": st.Page(page_findings, title="Findings", icon=":material/fact_check:", url_path="findings"),
     "charts": st.Page(page_overview, title="Charts", icon=":material/bar_chart:", url_path="charts"),
@@ -944,7 +1099,7 @@ PAGES = {
     "memory": st.Page(page_memory, title="Agent memory", icon=":material/psychology:", url_path="memory"),
 }
 nav = st.navigation({
-    "Overview": [PAGES["home"], PAGES["memo"]],
+    "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"]],
     "Ask": [PAGES["ask"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
     "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"]],

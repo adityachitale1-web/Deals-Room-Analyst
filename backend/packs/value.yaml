@@ -1,0 +1,19 @@
+# Assumptions behind "Value of this review" on the Deal summary page.
+# These are ASSUMPTIONS for a first-pass red-flag review by a deal-team associate, not measured
+# benchmarks. Users can change every one of them in the app; replace them with figures from
+# practitioner interviews when you have them.
+minutes_per_document: 20        # open, read and log one data-room document
+minutes_per_analysis: 45        # build one check by hand (pull the data, reconcile, write it up)
+minutes_per_claim_check: 15     # test one seller claim against the evidence
+minutes_to_review_finding: 5    # a person checking one finding the agents raised, with its citations
+minutes_to_review_question: 2   # a person checking one drafted seller question
+hours_per_day: 10               # associate working day, for "days saved"
+hourly_cost_usd: 150            # fully loaded associate cost per hour (assumption; edit for your firm)
+fx_to_usd: {USD: 1.0, AED: 0.2723, GBP: 1.27, EUR: 1.08, SAR: 0.2667, INR: 0.012}
+context:
+  text: >-
+    For scale: an outside financial due diligence engagement on a mid-market deal is quoted at
+    about USD 30,000 to 150,000. This tool does a first pass before or alongside that work; it
+    does not replace the adviser's report.
+  source: https://datarooms.org/vdr-blog/due-diligence-costs/
+  checked: 2026-12-18

@@ -234,13 +234,40 @@ open questions and extra Red Team claims.
 Notes: the app's disk is temporary, so uploaded deals and the local deal memory reset when the app restarts; the
 graphs persist in Neo4j. A free Aura instance pauses after a few days without use; resume it in the Aura console.
 
+## Impact and accuracy
+
+The **Overview > Impact and accuracy** page answers three questions a buyer of this tool would ask.
+
+- **What is a review worth?** For each review, the app estimates how long the same first pass would take an
+  associate by hand (documents read, analyses built, seller claims tested), against the agents' run time plus the
+  time a person needs to check every finding and drafted seller question. The defaults in `backend/packs/value.yaml`
+  are stated assumptions, not benchmarks, and every one can be changed on the page. Project Najm: about 37 hours by
+  hand against under 4 hours to check the agents' output.
+- **Is it accurate on deals it has never seen?** `eval/run_unseen.py` builds fresh fictional deals with
+  `scripts/generate_random_deal.py` (new names, folder layouts, file names, column headers, size, country and deal
+  type, with a random subset of 21 issue types planted), uploads each one the way a user would, runs the review and
+  scores it against the deal's answer key: issues caught, issues missed, and false alarms on issue types that were
+  not planted. Latest run (20 deals, rules only, no model key): **214 of 233 planted issues caught (92%)**,
+  **8 false alarms (96% of alarms were real, 4% of clean cases flagged)**. Results are in
+  `eval/results/unseen_eval.json`, with the weakest issue types listed first on the page.
+- **What do practitioners think?** Reviewers mark each finding Agree, Disagree or Not sure on the Findings page,
+  which gives a running agreement rate by check. Interviews are logged in the app or in
+  `data/feedback/interviews.yaml`, with the quote, the pain points and what was changed because of it. Names
+  are shown only with consent.
+
+```bash
+cd backend
+python ../eval/run_unseen.py --seeds 20      # about 5 minutes without a model key
+```
+
 ## Evaluate it
 
 ```bash
 cd backend
-python -m pytest -q                                          # 18 tests, incl. the UK deal and a renamed upload
+python -m pytest -q                                          # full test suite
 python ../eval/run_eval.py                                   # Project Najm (UAE buyout)
 python ../eval/run_eval.py --deal ../data/samples/ledgerly_uk  # Project Ledger (UK growth equity)
+python ../eval/run_unseen.py --seeds 20                      # 20 unseen random deals
 ```
 
 Each sample deal folder has an `expected_findings.yaml`: the planted issues (each must pass the guardrails at the

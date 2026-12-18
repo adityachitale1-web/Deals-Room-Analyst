@@ -529,7 +529,9 @@ CLAUSE_TYPES = {
     "change_of_control": ("change of control terminate consent", r"change of control|change in control"),
     "mfn": ("rates no less favourable than other customer", r"most favou?red|no less favourable"),
     "uncapped_indemnity": ("indemnity uncapped not apply limitation", r"uncapped|not subject to any (limitation|cap)|unlimited liability"),
-    "exclusivity": ("exclusive provider shall not provide competitor", r"exclusiv(?!e jurisdiction)"),
+    "exclusivity": ("exclusive provider shall not provide competitor",
+                    r"exclusiv(?!e jurisdiction)|shall not (?:provide|supply|sell|license)\b.{0,60}\b(?:to )?any competitor|"
+                    r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer"),
     "auto_renewal": ("renews automatically notice of non-renewal", r"renew(s|ed)? automatically|automatically renew|auto-renew"),
 }
 CONTRACT_TYPES = ["customer_contract", "supplier_contract", "lease", "debt_agreement", "shareholder_loan",
@@ -803,10 +805,14 @@ def c_am():
                   ROUND(100*SUM(revenue_current)/(SELECT SUM(revenue_current) FROM std_customers),1) AS revenue_pct
                   FROM std_customers GROUP BY 1 ORDER BY revenue_pct DESC LIMIT 5""", "Revenue by account manager")
     top = e["rows"][0]
-    if top[2] < 20:
+    n = ev_sql("SELECT COUNT(DISTINCT account_manager) FROM std_customers", "Number of account managers")["rows"][0][0] or 1
+    even = 100 / n
+    # Dependence means one person holds far more than an even split, not just a big book in a small team.
+    if top[2] < max(20, 1.5 * even):
         return None
     return {"title": f"One account manager owns {top[2]}% of revenue", "kind": "risk", "severity": "Medium",
-            "claim": f"{top[0]} manages {top[1]} accounts worth {top[2]}% of revenue.",
+            "claim": f"{top[0]} manages {top[1]} accounts worth {top[2]}% of revenue, against {even:.0f}% if the "
+                     f"{n} account managers shared it evenly.",
             "so_what": "If key relationship owners leave after the deal, customers may follow; put retention into the deal terms.",
             "metric": {"top_am_pct": top[2], "account_manager": top[0]}, "evidence": [e]}
 

@@ -125,7 +125,36 @@ class Workbook:
                 expected_f = Translator(pattern.formula, origin=pattern.address).translate_formula(addr)
                 expected = self.evaluate(expected_f, sheet)
                 found.append(self._override(c, expected_f, "Typed number in a row of formulas", expected))
+                continue
+            hit = self._typed_total(c)
+            if hit:
+                found.append(hit)
         return found
+
+    DERIVED = re.compile(r"total|subtotal|adjusted|ebitda|gross (profit|margin)|net (income|profit|debt)|operating (profit|income)", re.I)
+
+    def _typed_total(self, c: Cell) -> dict | None:
+        """A typed number on a derived line (a total, adjusted EBITDA...) in a summary that otherwise links by formula,
+        when the same line is computed by a formula elsewhere in the workbook. Catches a summary figure typed over
+        the bridge it should link to."""
+        lab = self.cells.get((c.sheet, f"A{c.row}"))
+        if not lab or not isinstance(lab.raw, str) or not self.DERIVED.search(lab.raw):
+            return None
+        if not any(x.formula for (sh, _), x in self.cells.items() if sh == c.sheet and x.col == c.col and x.row != c.row):
+            return None
+        key = re.sub(r"\W+", " ", lab.raw).strip().lower()
+        for (sh, _), x in self.cells.items():
+            if sh == c.sheet or x.col != 1 or not isinstance(x.raw, str) or re.sub(r"\W+", " ", x.raw).strip().lower() != key:
+                continue
+            for col in range(2, 8):
+                y = self.cells.get((sh, f"{get_column_letter(col)}{x.row}"))
+                if y is not None and y.formula:
+                    ref = f"='{sh}'!{y.address}" if " " in sh else f"={sh}!{y.address}"
+                    expected = self.evaluate(ref, c.sheet)
+                    if isinstance(expected, (int, float)) and abs(float(expected) - float(c.raw)) > 1e-6:
+                        return self._override(c, ref, f"Typed number where {sh}!{y.address} computes the same line", expected)
+                    return None
+        return None
 
     def _override(self, c: Cell, expected_formula: str | None, why: str, expected=None) -> dict:
         return {"sheet": c.sheet, "cell": c.address, "typed_value": c.raw, "reason": why,

@@ -108,7 +108,7 @@ DATASETS: dict[str, dict] = {
     "ledger": {"from": ["general_ledger"], "fields": {
         "period": {"p": r"month|period|date"},
         "entity": {"p": r"entity|company"},
-        "category": {"p": r"^category$|account_type|line_item|fs_line|class"},
+        "category": {"p": r"^category$|account_type|account_group|account_class|line_item|fs_line|class|(^|_)group$"},
         "subcategory": {"p": r"subcategory|sub_category|account(_name)?$|description|nominal"},
         "location": {"p": r"customer_location|location|channel"},
         "amount": {"p": r"amount|value|balance|net", "money": True},

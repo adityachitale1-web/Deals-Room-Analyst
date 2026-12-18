@@ -47,7 +47,8 @@ TYPES: dict[str, tuple[str, str]] = {
     "liability_cap": ("Liability cap", r"(?:aggregate|total) liability.{0,120}(?:shall not exceed|limited to|capped)|"
                                        r"liability .{0,60}(?:shall not exceed|is limited to|capped at)"),
     "uncapped_indemnity": ("Uncapped indemnity", r"uncapped|not subject to any (?:limitation|cap)|unlimited liability"),
-    "exclusivity": ("Exclusivity", r"exclusiv(?!e jurisdiction)"),
+    "exclusivity": ("Exclusivity", r"exclusiv(?!e jurisdiction)|shall not (?:provide|supply|sell|license)\b.{0,60}\b(?:to )?any competitor|"
+                                   r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer"),
     "mfn": ("Most-favoured-customer pricing", r"most favou?red|no less favourable"),
     "auto_renewal": ("Auto-renewal", r"renew(?:s|ed)? automatically|automatically renew|auto-renew"),
     "governing_law": ("Governing law", r"govern(?:ed|ing) (?:by )?(?:the )?laws?"),

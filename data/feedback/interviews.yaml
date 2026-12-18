@@ -1,0 +1,15 @@
+# Practitioner interviews: what people who do due diligence for a living said about the tool.
+# Add one entry per conversation (edit this file on GitHub, or use the form in the app under
+# Overview > Impact and accuracy > Practitioner feedback, then download and paste here).
+# Only quote someone by name if they agreed to it (consent_to_quote: true); otherwise the app
+# shows the role and firm type only.
+#
+# - person: Jane Doe
+#   role: Vice President, private equity
+#   firm_type: Mid-market PE fund
+#   held_on: 2026-12-22
+#   quote: "The change-of-control exposure as a share of revenue is the number I would want first."
+#   pain_points: Reading 200 documents before the first IC; reconciling the deck to the data
+#   what_changed: Added revenue at risk from change-of-control clauses to the Deal summary
+#   consent_to_quote: false
+interviews: []

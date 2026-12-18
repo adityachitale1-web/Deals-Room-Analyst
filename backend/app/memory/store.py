@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS episodes (
 CREATE TABLE IF NOT EXISTS approvals (
   deal_id VARCHAR PRIMARY KEY, run_id VARCHAR, status VARCHAR, decided_by VARCHAR, note VARCHAR,
   requested_at TIMESTAMP, decided_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS finding_feedback (
+  feedback_id VARCHAR PRIMARY KEY, deal_id VARCHAR, run_id VARCHAR, finding_id VARCHAR, check_id VARCHAR, title VARCHAR,
+  severity VARCHAR, verdict VARCHAR, comment VARCHAR, reviewer VARCHAR, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS interviews (
+  interview_id VARCHAR PRIMARY KEY, person VARCHAR, role VARCHAR, firm_type VARCHAR, held_on VARCHAR, quote VARCHAR,
+  pain_points VARCHAR, what_changed VARCHAR, consent_to_quote BOOLEAN, created_at TIMESTAMP);
 CREATE TABLE IF NOT EXISTS events (
   deal_id VARCHAR, run_id VARCHAR, seq INTEGER, ts TIMESTAMP, type VARCHAR, agent VARCHAR, payload JSON);
 """
@@ -146,6 +152,28 @@ class DealMemory:
         """Clear the previous run's analysis but keep the deal timeline (meetings, Q&A)."""
         for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions", "approvals"):
             self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
+
+    # ---------- practitioner feedback (kept across reviews) ----------
+    def add_feedback(self, deal_id: str, finding: dict, verdict: str, comment: str, reviewer: str) -> None:
+        """One reviewer verdict per finding: a newer verdict from the same reviewer replaces the older one."""
+        self._exec("DELETE FROM finding_feedback WHERE finding_id=? AND reviewer=?", [finding["finding_id"], reviewer])
+        self._exec("INSERT INTO finding_feedback VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                   [new_id("fb"), deal_id, finding["run_id"], finding["finding_id"], finding["check_id"], finding["title"],
+                    finding["severity"], verdict, comment, reviewer, _now()])
+
+    def feedback(self, deal_id: str | None = None) -> list[dict]:
+        if deal_id:
+            return self._rows("SELECT * FROM finding_feedback WHERE deal_id=? ORDER BY created_at", [deal_id])
+        return self._rows("SELECT * FROM finding_feedback ORDER BY created_at")
+
+    def add_interview(self, rec: dict) -> None:
+        self._exec("INSERT INTO interviews VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   [new_id("iv"), rec.get("person", ""), rec.get("role", ""), rec.get("firm_type", ""), rec.get("held_on", ""),
+                    rec.get("quote", ""), rec.get("pain_points", ""), rec.get("what_changed", ""),
+                    bool(rec.get("consent_to_quote")), _now()])
+
+    def interviews(self) -> list[dict]:
+        return self._rows("SELECT * FROM interviews ORDER BY created_at")
 
     # ---------- human approval of the IC memo ----------
     def request_approval(self, deal_id: str, run_id: str) -> None:

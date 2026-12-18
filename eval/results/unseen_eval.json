@@ -1,0 +1,1218 @@
+{
+  "summary": {
+    "deals": 20,
+    "seeds": [
+      7001,
+      7002,
+      7003,
+      7004,
+      7005,
+      7006,
+      7007,
+      7008,
+      7009,
+      7010,
+      7011,
+      7012,
+      7013,
+      7014,
+      7015,
+      7016,
+      7017,
+      7018,
+      7019,
+      7020
+    ],
+    "failed_runs": 0,
+    "planted": 233,
+    "caught": 214,
+    "missed": 19,
+    "false_alarms": 8,
+    "clean_cases": 187,
+    "recall": 0.918,
+    "precision": 0.964,
+    "false_alarm_rate": 0.043,
+    "avg_seconds": 8.6,
+    "model": "rules only (no model key)",
+    "run_at": "2026-12-18 23:04 UTC"
+  },
+  "by_issue": {
+    "arr_overstated": {
+      "label": "ARR overstated in the deck",
+      "planted": 12,
+      "caught": 12,
+      "false_alarms": 0,
+      "clean_deals": 8
+    },
+    "nrr_overstated": {
+      "label": "NRR overstated in the deck",
+      "planted": 12,
+      "caught": 12,
+      "false_alarms": 0,
+      "clean_deals": 8
+    },
+    "concentration": {
+      "label": "Customer concentration understated",
+      "planted": 14,
+      "caught": 14,
+      "false_alarms": 0,
+      "clean_deals": 6
+    },
+    "contraction": {
+      "label": "Top customer shrank, deck says otherwise",
+      "planted": 12,
+      "caught": 12,
+      "false_alarms": 0,
+      "clean_deals": 8
+    },
+    "runway": {
+      "label": "Cash runway overstated",
+      "planted": 11,
+      "caught": 6,
+      "false_alarms": 0,
+      "clean_deals": 9
+    },
+    "addbacks": {
+      "label": "Unsupported EBITDA add-backs",
+      "planted": 13,
+      "caught": 13,
+      "false_alarms": 1,
+      "clean_deals": 7
+    },
+    "typed_over": {
+      "label": "Typed number over a formula",
+      "planted": 14,
+      "caught": 14,
+      "false_alarms": 0,
+      "clean_deals": 6
+    },
+    "mgmt_vs_ledger": {
+      "label": "Management accounts don't tie to ledger",
+      "planted": 9,
+      "caught": 5,
+      "false_alarms": 0,
+      "clean_deals": 11
+    },
+    "debtor_days": {
+      "label": "Debtor days rising",
+      "planted": 13,
+      "caught": 13,
+      "false_alarms": 0,
+      "clean_deals": 7
+    },
+    "tax_rate": {
+      "label": "Wrong tax rate in forecast",
+      "planted": 5,
+      "caught": 5,
+      "false_alarms": 0,
+      "clean_deals": 15
+    },
+    "rd_credit": {
+      "label": "R&D credit in EBITDA under enquiry",
+      "planted": 11,
+      "caught": 5,
+      "false_alarms": 0,
+      "clean_deals": 9
+    },
+    "coc": {
+      "label": "Change-of-control rights",
+      "planted": 18,
+      "caught": 18,
+      "false_alarms": 0,
+      "clean_deals": 2
+    },
+    "uncapped": {
+      "label": "Uncapped indemnities",
+      "planted": 9,
+      "caught": 9,
+      "false_alarms": 0,
+      "clean_deals": 11
+    },
+    "mfn": {
+      "label": "Most-favoured-customer pricing",
+      "planted": 14,
+      "caught": 14,
+      "false_alarms": 0,
+      "clean_deals": 6
+    },
+    "exclusivity": {
+      "label": "Exclusivity clause",
+      "planted": 5,
+      "caught": 4,
+      "false_alarms": 0,
+      "clean_deals": 15
+    },
+    "ceo_bonus": {
+      "label": "CEO change-of-control bonus (restricted file)",
+      "planted": 6,
+      "caught": 6,
+      "false_alarms": 0,
+      "clean_deals": 14
+    },
+    "missing_contracts": {
+      "label": "Top customers with no signed contract",
+      "planted": 11,
+      "caught": 11,
+      "false_alarms": 0,
+      "clean_deals": 9
+    },
+    "growth_plan": {
+      "label": "Growth plan far above market",
+      "planted": 12,
+      "caught": 12,
+      "false_alarms": 0,
+      "clean_deals": 8
+    },
+    "valuation_anchor": {
+      "label": "Valuation anchor above peers",
+      "planted": 12,
+      "caught": 12,
+      "false_alarms": 0,
+      "clean_deals": 8
+    },
+    "key_person": {
+      "label": "Key account-manager dependence",
+      "planted": 11,
+      "caught": 11,
+      "false_alarms": 0,
+      "clean_deals": 9
+    },
+    "lapsed_renewals": {
+      "label": "Top customers past renewal date",
+      "planted": 9,
+      "caught": 6,
+      "false_alarms": 7,
+      "clean_deals": 11
+    }
+  },
+  "deals": [
+    {
+      "seed": 7001,
+      "code": "Project Drift",
+      "country": "uk",
+      "deal_type": "buyout",
+      "seconds": 9.5,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 1.30m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 56.4m (Mirrio_Investor_Presentation.pdf p.1), but customer list shows GBP 47.4m (Cu"
+        ],
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Grace Haddad"
+        ],
+        "coc": [
+          "High: 6 agreements have change-of-control rights",
+          "High: 27.2% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 36% (Mirrio_Investor_Presentation.pdf p.1), but customer list shows 75.4% (Cust",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.7% (Mirrio_Investor_Presentation.pdf p.1), but customer list shows 10% (Cust"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 35% a year in a market growing 16%"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "rd_credit": [
+          "High: GBP 0.64m of EBITDA is an R&D tax credit under HMRC enquiry"
+        ],
+        "tax_rate": [
+          "High: Forecast applies 19% tax where the rate is 25%: GBP 1.18m of tax missing"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 13.4x ARR anchor vs peers at 8x"
+        ]
+      },
+      "missed": [
+        "runway"
+      ],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 4 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 13
+    },
+    {
+      "seed": 7002,
+      "code": "Project Atlas",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 8.0,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 1.30m of EBITDA add-backs do not hold up"
+        ],
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Nadia Shah"
+        ],
+        "coc": [
+          "High: 6 agreements have change-of-control rights",
+          "High: 27% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 40.8% (Atlas_CIM.pdf p.1), but customer list shows 75.8% (Revenue_by_client.xls",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.7% (Atlas_CIM.pdf p.1), but customer list shows 10.7% (Revenue_by_client.xls"
+        ],
+        "contraction": [
+          "High: Key customer Keystone Hotels shrank 32% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Atlas_CIM.pdf p.1), but cohort data shows 32% (Cohort_analysis"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 45% a year in a market growing 12%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 54.5% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 54.5% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "runway": [
+          "High: Cash lasts about 8.9 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Atlas_CIM.pdf p.1), but ledger and accounts shows 8.9 months (GL_extract_FY25.xl"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 12.5x ARR anchor vs peers at 7x"
+        ]
+      },
+      "missed": [
+        "mgmt_vs_ledger"
+      ],
+      "false_alarms": {},
+      "planted": 13
+    },
+    {
+      "seed": 7003,
+      "code": "Project Juno",
+      "country": "uk",
+      "deal_type": "buyout",
+      "seconds": 9.4,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 1.04m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 43.8m (Juno_CIM.pdf p.1), but customer list shows GBP 38.6m (Revenue_by_client.xlsx"
+        ],
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Sofia Nguyen"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 27.3% of revenue can walk away on a change of control"
+        ],
+        "contraction": [
+          "High: Key customer Union Logistics shrank 44.6% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Juno_CIM.pdf p.1), but cohort data shows 44.6% (Cohort_analysi"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "exclusivity": [
+          "Medium: 1 exclusivity restriction(s)"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 50% a year in a market growing 12%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 54.3% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 54.3% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Valley Partners, Quarry Retail Group (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 137.5% (Juno_CIM.pdf p.1), but cohort data shows 122.7% (Cohort_analysis.xlsx)."
+        ],
+        "rd_credit": [
+          "High: GBP 0.94m of EBITDA is an R&D tax credit under HMRC enquiry"
+        ],
+        "tax_rate": [
+          "High: Forecast applies 19% tax where the rate is 25%: GBP 0.94m of tax missing"
+        ],
+        "uncapped": [
+          "High: 1 uncapped indemnities"
+        ]
+      },
+      "missed": [
+        "lapsed_renewals"
+      ],
+      "false_alarms": {},
+      "planted": 16
+    },
+    {
+      "seed": 7004,
+      "code": "Project Kestrel",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 8.2,
+      "failed": false,
+      "caught": {
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 19.4m (Kestrel_CIM.pdf p.1), but customer list shows GBP 17m (Revenue_by_client.xls"
+        ],
+        "coc": [
+          "High: 4 agreements have change-of-control rights",
+          "High: 17.8% of revenue can walk away on a change of control"
+        ],
+        "contraction": [
+          "High: Key customer Ironwood Clinics shrank 30.2% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Kestrel_CIM.pdf p.1), but cohort data shows 30.2% (Cohort_anal"
+        ],
+        "mfn": [
+          "Medium: 1 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Tidewater Travel, Evergreen Clinics (top 10 customers)."
+        ],
+        "rd_credit": [
+          "High: GBP 0.52m of EBITDA is an R&D tax credit under HMRC enquiry"
+        ],
+        "runway": [
+          "High: Cash lasts about 8.8 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Kestrel_CIM.pdf p.1), but ledger and accounts shows 8.8 months (GL_extract_FY25."
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 9.9x ARR anchor vs peers at 6x"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {},
+      "planted": 9
+    },
+    {
+      "seed": 7005,
+      "code": "Project Ember",
+      "country": "us",
+      "deal_type": "buyout",
+      "seconds": 7.8,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: USD 2.21m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 90.1m (Quarora_Investor_Presentation.pdf p.1), but customer list shows USD 77.2m (C"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 27.9% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 38.7% (Quarora_Investor_Presentation.pdf p.1), but customer list shows 72.5% (C",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.4% (Quarora_Investor_Presentation.pdf p.1), but customer list shows 9.2% (Cu"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mgmt_vs_ledger": [
+          "Medium: Management accounts overstate EBITDA against the ledger"
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 140.6% (Quarora_Investor_Presentation.pdf p.1), but cohort data shows 123.8% (Retention_Co"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 9.6x ARR anchor vs peers at 6x"
+        ]
+      },
+      "missed": [
+        "rd_credit"
+      ],
+      "false_alarms": {},
+      "planted": 12
+    },
+    {
+      "seed": 7006,
+      "code": "Project Glacier",
+      "country": "us",
+      "deal_type": "growth_equity",
+      "seconds": 8.0,
+      "failed": false,
+      "caught": {
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 30.4% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 37.7% (Glacier_CIM.pdf p.1), but customer list shows 77.1% (Revenue_by_client.x",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.7% (Glacier_CIM.pdf p.1), but customer list shows 10.2% (Revenue_by_client.x"
+        ],
+        "contraction": [
+          "High: Key customer Union Construction shrank 33.7% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Glacier_CIM.pdf p.1), but cohort data shows 33.7% (Cohort_anal"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 40% a year in a market growing 10%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 53.3% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 53.3% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 144.2% (Glacier_CIM.pdf p.1), but cohort data shows 124% (Cohort_analysis.xlsx)."
+        ],
+        "runway": [
+          "High: Cash lasts about 9 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Glacier_CIM.pdf p.1), but ledger and accounts shows 9 months (GL_extract_FY25.xl"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ]
+      },
+      "missed": [
+        "lapsed_renewals"
+      ],
+      "false_alarms": {},
+      "planted": 10
+    },
+    {
+      "seed": 7007,
+      "code": "Project Glacier",
+      "country": "us",
+      "deal_type": "buyout",
+      "seconds": 8.3,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: USD 2.86m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 72.2m (Velex_Investor_Presentation.pdf p.1), but customer list shows USD 62m (Custo"
+        ],
+        "coc": [
+          "High: 3 agreements have change-of-control rights",
+          "High: 11.6% of revenue can walk away on a change of control"
+        ],
+        "contraction": [
+          "High: Key customer Pioneer Dental shrank 41.8% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Velex_Investor_Presentation.pdf p.1), but cohort data shows 41"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 50% a year in a market growing 16%"
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "mgmt_vs_ledger": [
+          "Medium: Management accounts overstate EBITDA against the ledger"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Granite Retail Group, Maple Clinics (top 10 customers)."
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 1 uncapped indemnities"
+        ]
+      },
+      "missed": [
+        "rd_credit",
+        "runway"
+      ],
+      "false_alarms": {},
+      "planted": 13
+    },
+    {
+      "seed": 7008,
+      "code": "Project Cobalt",
+      "country": "us",
+      "deal_type": "buyout",
+      "seconds": 8.1,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: USD 1.04m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 39.9m (Cobalt_CIM.pdf p.1), but customer list shows USD 36.2m (Revenue_by_client.xl"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 35.6% (Cobalt_CIM.pdf p.1), but customer list shows 74.3% (Revenue_by_client.xl",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.5% (Cobalt_CIM.pdf p.1), but customer list shows 10.8% (Revenue_by_client.xl"
+        ],
+        "contraction": [
+          "High: Key customer Pioneer Engineering shrank 34.3% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Cobalt_CIM.pdf p.1), but cohort data shows 34.3% (Cohort_analy"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 45% a year in a market growing 14%"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Pioneer Logistics, Silverline Labs (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 140.9% (Cobalt_CIM.pdf p.1), but cohort data shows 122.3% (Cohort_analysis.xlsx)."
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ]
+      },
+      "missed": [
+        "lapsed_renewals",
+        "rd_credit",
+        "runway"
+      ],
+      "false_alarms": {},
+      "planted": 12
+    },
+    {
+      "seed": 7009,
+      "code": "Project Glacier",
+      "country": "us",
+      "deal_type": "buyout",
+      "seconds": 9.1,
+      "failed": false,
+      "caught": {
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 116.3m (Pelleo_Investor_Presentation.pdf p.1), but customer list shows USD 102.5m ("
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 30.2% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 41.1% (Pelleo_Investor_Presentation.pdf p.1), but customer list shows 74.7% (Cu",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.2% (Pelleo_Investor_Presentation.pdf p.1), but customer list shows 10.1% (Cu"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "exclusivity": [
+          "Medium: 1 exclusivity restriction(s)"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 40% a year in a market growing 10%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 49.5% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 49.5% of revenue."
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mgmt_vs_ledger": [
+          "Medium: Management accounts overstate EBITDA against the ledger"
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 143% (Pelleo_Investor_Presentation.pdf p.1), but cohort data shows 124.2% (Retention_Cohor"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 10.8x ARR anchor vs peers at 6.5x"
+        ]
+      },
+      "missed": [
+        "rd_credit",
+        "runway"
+      ],
+      "false_alarms": {
+        "addbacks": [
+          "High: Management's EBITDA add-backs are supported"
+        ]
+      },
+      "planted": 14
+    },
+    {
+      "seed": 7010,
+      "code": "Project Glacier",
+      "country": "uk",
+      "deal_type": "buyout",
+      "seconds": 9.1,
+      "failed": false,
+      "caught": {
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Felix Novak"
+        ],
+        "coc": [
+          "High: 4 agreements have change-of-control rights",
+          "High: 15.3% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 35.1% (Zenex_Investor_Presentation.pdf p.1), but customer list shows 75.7% (Cus",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.9% (Zenex_Investor_Presentation.pdf p.1), but customer list shows 10.5% (Cus"
+        ],
+        "contraction": [
+          "High: Key customer Tidewater Retail Group shrank 35.8% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Zenex_Investor_Presentation.pdf p.1), but cohort data shows 35"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 48.7% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 48.7% of revenue."
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Orchard Legal, Crescent Engineering (top 10 customers)."
+        ],
+        "tax_rate": [
+          "High: Forecast applies 19% tax where the rate is 25%: GBP 0.71m of tax missing"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ]
+      },
+      "missed": [
+        "mgmt_vs_ledger"
+      ],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 5 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 10
+    },
+    {
+      "seed": 7011,
+      "code": "Project Kestrel",
+      "country": "us",
+      "deal_type": "growth_equity",
+      "seconds": 8.1,
+      "failed": false,
+      "caught": {
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 129.9m (Management_Presentation_2026.pdf p.1), but customer list shows USD 109.2m ("
+        ],
+        "coc": [
+          "High: 4 agreements have change-of-control rights",
+          "High: 27.7% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 38% (Management_Presentation_2026.pdf p.1), but customer list shows 77% (ARR_by",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5% (Management_Presentation_2026.pdf p.1), but customer list shows 9.6% (ARR_b"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "exclusivity": [
+          "Medium: 1 exclusivity restriction(s)"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Summit Schools, Lakeside Foods (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 139.9% (Management_Presentation_2026.pdf p.1), but cohort data shows 123.6% (NRR_cohort_FY"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 12.2x ARR anchor vs peers at 8x"
+        ]
+      },
+      "missed": [
+        "mgmt_vs_ledger"
+      ],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 5 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 9
+    },
+    {
+      "seed": 7012,
+      "code": "Project Juno",
+      "country": "us",
+      "deal_type": "growth_equity",
+      "seconds": 8.8,
+      "failed": false,
+      "caught": {
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 28.1% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 34% (Management_Presentation_2026.pdf p.1), but customer list shows 74.3% (ARR_",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.8% (Management_Presentation_2026.pdf p.1), but customer list shows 10.1% (AR"
+        ],
+        "contraction": [
+          "High: Key customer Union Dental shrank 38.6% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Management_Presentation_2026.pdf p.1), but cohort data shows 3"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 50.7% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 50.7% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "mgmt_vs_ledger": [
+          "Medium: Management accounts overstate EBITDA against the ledger"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 10.7x ARR anchor vs peers at 6.5x"
+        ]
+      },
+      "missed": [
+        "rd_credit"
+      ],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 3 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 10
+    },
+    {
+      "seed": 7013,
+      "code": "Project Kestrel",
+      "country": "uk",
+      "deal_type": "buyout",
+      "seconds": 9.3,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 2.86m of EBITDA add-backs do not hold up"
+        ],
+        "coc": [
+          "High: 4 agreements have change-of-control rights",
+          "High: 21.5% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 38.4% (Tessly_Investor_Presentation.pdf p.1), but customer list shows 75.2% (Cu",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.1% (Tessly_Investor_Presentation.pdf p.1), but customer list shows 9.2% (Cus"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 45% a year in a market growing 10%"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Highland Media, Pinnacle Travel (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 147.3% (Tessly_Investor_Presentation.pdf p.1), but cohort data shows 126.2% (Retention_Coh"
+        ],
+        "rd_credit": [
+          "High: GBP 1.82m of EBITDA is an R&D tax credit under HMRC enquiry"
+        ],
+        "tax_rate": [
+          "High: Forecast applies 19% tax where the rate is 25%: GBP 2.58m of tax missing"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 10.6x ARR anchor vs peers at 6.5x"
+        ]
+      },
+      "missed": [
+        "exclusivity",
+        "runway"
+      ],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 4 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 14
+    },
+    {
+      "seed": 7014,
+      "code": "Project Beacon",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 9.6,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 2.21m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 89.3m (Management_Presentation_2026.pdf p.1), but customer list shows GBP 78m (ARR_"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 34.4% (Management_Presentation_2026.pdf p.1), but customer list shows 74.2% (AR",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.5% (Management_Presentation_2026.pdf p.1), but customer list shows 10.2% (AR"
+        ],
+        "contraction": [
+          "High: Key customer Harbor Retail Group shrank 41.8% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Management_Presentation_2026.pdf p.1), but cohort data shows 4"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 45% a year in a market growing 14%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 56.3% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 56.3% of revenue."
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mgmt_vs_ledger": [
+          "Medium: Management accounts overstate EBITDA against the ledger"
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 144.1% (Management_Presentation_2026.pdf p.1), but cohort data shows 122.4% (NRR_cohort_FY"
+        ],
+        "rd_credit": [
+          "High: GBP 1.53m of EBITDA is an R&D tax credit under HMRC enquiry"
+        ],
+        "runway": [
+          "High: Cash lasts about 10.9 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Management_Presentation_2026.pdf p.1), but ledger and accounts shows 10.9 months"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {},
+      "planted": 13
+    },
+    {
+      "seed": 7015,
+      "code": "Project Fjord",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 9.3,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 2.21m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 97.6m (Cadex_Investor_Presentation.pdf p.1), but customer list shows GBP 85.2m (Cus"
+        ],
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Jon Keller"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 24.1% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 38% (Cadex_Investor_Presentation.pdf p.1), but customer list shows 77% (Custome",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.1% (Cadex_Investor_Presentation.pdf p.1), but customer list shows 9.3% (Cust"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "mfn": [
+          "Medium: 1 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Harbor Housing, Evergreen Foods (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 147.6% (Cadex_Investor_Presentation.pdf p.1), but cohort data shows 127.8% (Retention_Coho"
+        ],
+        "runway": [
+          "High: Cash lasts about 9 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Cadex_Investor_Presentation.pdf p.1), but ledger and accounts shows 9 months (Ge"
+        ],
+        "tax_rate": [
+          "High: Forecast applies 19% tax where the rate is 25%: GBP 2.00m of tax missing"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 11.9x ARR anchor vs peers at 7x"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 4 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 13
+    },
+    {
+      "seed": 7016,
+      "code": "Project Ember",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 8.2,
+      "failed": false,
+      "caught": {
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says GBP 30.8m (Management_Presentation_2026.pdf p.1), but customer list shows GBP 27.6m (AR"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 33.3% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 35.2% (Management_Presentation_2026.pdf p.1), but customer list shows 74.4% (AR",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 5.6% (Management_Presentation_2026.pdf p.1), but customer list shows 10.6% (AR"
+        ],
+        "contraction": [
+          "High: Key customer Beacon Health shrank 35.6% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Management_Presentation_2026.pdf p.1), but cohort data shows 3"
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Valley Hotels, Yarrow Engineering (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 140.8% (Management_Presentation_2026.pdf p.1), but cohort data shows 121.3% (NRR_cohort_FY"
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 9.6x ARR anchor vs peers at 6x"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {},
+      "planted": 10
+    },
+    {
+      "seed": 7017,
+      "code": "Project Cobalt",
+      "country": "us",
+      "deal_type": "growth_equity",
+      "seconds": 8.0,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: USD 1.69m of EBITDA add-backs do not hold up"
+        ],
+        "arr_overstated": [
+          "Discrepancy: Annual recurring revenue: management deck (CIM) says USD 74.9m (Zeneo_Investor_Presentation.pdf p.1), but customer list shows USD 63.9m (Cus"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 28.7% of revenue can walk away on a change of control"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 50% a year in a market growing 8%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 51.0% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 51.0% of revenue."
+        ],
+        "lapsed_renewals": [
+          "High: 3 of the top 10 customers are past their contract end date"
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 145.4% (Zeneo_Investor_Presentation.pdf p.1), but cohort data shows 126.5% (Retention_Coho"
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 13.2x ARR anchor vs peers at 8x"
+        ]
+      },
+      "missed": [
+        "rd_credit"
+      ],
+      "false_alarms": {},
+      "planted": 11
+    },
+    {
+      "seed": 7018,
+      "code": "Project Fjord",
+      "country": "us",
+      "deal_type": "growth_equity",
+      "seconds": 8.0,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: USD 1.30m of EBITDA add-backs do not hold up"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 29% of revenue can walk away on a change of control"
+        ],
+        "contraction": [
+          "High: Key customer Sterling Health shrank 32.8% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Management_Presentation_2026.pdf p.1), but cohort data shows 3"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "exclusivity": [
+          "Medium: 1 exclusivity restriction(s)"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 50% a year in a market growing 12%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 53.4% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 53.4% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Sterling Construction, Evergreen Travel (top 10 customers)."
+        ],
+        "valuation_anchor": [
+          "Medium: Seller's 10.7x ARR anchor vs peers at 6x"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {
+        "lapsed_renewals": [
+          "Medium: 5 of the top 10 contracts end within 12 months"
+        ]
+      },
+      "planted": 10
+    },
+    {
+      "seed": 7019,
+      "code": "Project Glacier",
+      "country": "uk",
+      "deal_type": "buyout",
+      "seconds": 8.5,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 1.69m of EBITDA add-backs do not hold up"
+        ],
+        "ceo_bonus": [
+          "Medium: Single-trigger change-of-control payout for Sam Brennan"
+        ],
+        "coc": [
+          "High: 6 agreements have change-of-control rights",
+          "High: 30.9% of revenue can walk away on a change of control"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 51.7% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 51.7% of revenue."
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ]
+      },
+      "missed": [],
+      "false_alarms": {},
+      "planted": 7
+    },
+    {
+      "seed": 7020,
+      "code": "Project Harbor",
+      "country": "uk",
+      "deal_type": "growth_equity",
+      "seconds": 8.9,
+      "failed": false,
+      "caught": {
+        "addbacks": [
+          "High: GBP 2.21m of EBITDA add-backs do not hold up"
+        ],
+        "coc": [
+          "High: 5 agreements have change-of-control rights",
+          "High: 25.2% of revenue can walk away on a change of control"
+        ],
+        "concentration": [
+          "Discrepancy: Top 10 customer share of revenue: management deck (CIM) says 36.8% (Harbor_CIM.pdf p.1), but customer list shows 76.9% (Revenue_by_client.xl",
+          "Discrepancy: Largest customer share of revenue: management deck (CIM) says 6% (Harbor_CIM.pdf p.1), but customer list shows 10.6% (Revenue_by_client.xlsx"
+        ],
+        "contraction": [
+          "High: Key customer Cedar Engineering shrank 43% last year",
+          "Discrepancy: Largest revenue decline of a top-20 customer: management deck (CIM) says 10% (Harbor_CIM.pdf p.1), but cohort data shows 43% (Cohort_analysi"
+        ],
+        "debtor_days": [
+          "Medium: Customers are paying slower: DSO up from 42 to 66 days"
+        ],
+        "growth_plan": [
+          "High: Plan assumes 45% a year in a market growing 10%"
+        ],
+        "key_person": [
+          "Medium: One account manager owns 51.5% of revenue",
+          "Discrepancy: Management says there is no dependence on any single person, but one account manager handles 51.5% of revenue."
+        ],
+        "mfn": [
+          "Medium: 2 most-favoured-customer pricing clauses"
+        ],
+        "missing_contracts": [
+          "Seller request: Please upload the signed customer agreements for Union Schools, Westbrook Energy (top 10 customers)."
+        ],
+        "nrr_overstated": [
+          "Discrepancy: Net revenue retention: management deck (CIM) says 143.3% (Harbor_CIM.pdf p.1), but cohort data shows 120.7% (Cohort_analysis.xlsx)."
+        ],
+        "runway": [
+          "High: Cash lasts about 10.9 months at the current burn",
+          "Discrepancy: Cash runway (months): management deck (CIM) says 30 months (Harbor_CIM.pdf p.1), but ledger and accounts shows 10.9 months (GL_extract_FY25."
+        ],
+        "typed_over": [
+          "High: 1 hardcoded overrides in the seller's model"
+        ],
+        "uncapped": [
+          "High: 2 uncapped indemnities"
+        ]
+      },
+      "missed": [
+        "mgmt_vs_ledger"
+      ],
+      "false_alarms": {},
+      "planted": 14
+    }
+  ]
+}

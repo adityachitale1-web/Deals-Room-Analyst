@@ -16,6 +16,7 @@ Outputs, in --out (default /mnt/project-files/test-data/random_<seed>/):
 from __future__ import annotations
 
 import argparse
+import json
 import datetime as dt
 import random
 import shutil
@@ -615,6 +616,10 @@ def main() -> None:
         "\n\n## Not planted this time\n" + "\n".join(f"- {ISSUES[k][1]}" for k in ISSUES if k not in D.on) +
         "\n\n## Ask the Deal Lead: expected answers\n" + "\n".join(f"{i}. **{q['q']}**  \n   Expected: {q['a']}" for i, q in enumerate(asks, 1)) +
         "\n\n## Question set B: expected answers\n" + "\n".join(f"{i}. **{q['q']}**  \n   Expected: {q['a']}" for i, q in enumerate(asks_b, 1)) + "\n")
+    # Machine-readable key for eval/run_unseen.py (which issues were planted, which were not).
+    (D.out / "answer_key.json").write_text(json.dumps({
+        "seed": D.seed, "code": D.code, "company": D.co, "country": D.country, "deal_type": D.deal_type,
+        "currency": D.C["cur"], "planted": sorted(D.on), "not_planted": sorted(k for k in ISSUES if k not in D.on)}, indent=2))
     print(D.out, D.code, D.co, D.country, D.deal_type, f"{len(D.key)} planted")
 
 
