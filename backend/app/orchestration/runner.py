@@ -108,7 +108,7 @@ def decide_approval(deal_id: str, decision: str, *, by: str = "Deal team", note:
     ap = mem.approval(deal_id)
     if not ap or ap["status"] != "pending":
         return {"ok": False, "reason": "Nothing is waiting for approval."}
-    run = RUNS.get(ap["run_id"]) or Run(deal_id, ap["run_id"])
+    run = Run(deal_id, ap["run_id"], kind="approval")   # the resumed part streams as its own run; same checkpoint thread
     EMITTERS[run.run_id] = run.emit
     set_context(deal_id, run.emit)
     resumed = True

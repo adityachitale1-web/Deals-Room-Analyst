@@ -143,6 +143,14 @@ receives LangGraph's own step stream (`stream_mode="updates"`).
   `langgraph dev` in the repo root opens the graph in Studio (`langgraph.json` points at `backend/app/orchestration/studio.py`).
   Start a run with `{"deal_id": "najm", "run_id": "studio-1"}`.
 
+### LangChain agents for open questions
+
+When a question needs analysis that no fixed check covers, the owning specialist becomes a LangChain tool-calling
+agent (`create_agent` with `ChatAnthropic`, in `backend/app/agents/lc_agent.py`). It picks its own tools
+(`query_data_room`, `search_documents`, `read_spreadsheet`) and how often to call them. Every call goes through the
+same audited ToolBelt, and the finding then passes the same Guardrails and Judge as any other. The fixed checks stay
+deterministic. Without a Claude key, or if the agent fails, the specialist falls back to the fixed path.
+
 ## The four kinds of agent memory
 
 | Memory | What it holds | Where it lives |

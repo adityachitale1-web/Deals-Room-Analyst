@@ -592,6 +592,16 @@ def page_interactions() -> None:
                      hide_index=True, width="stretch")
 
 # ------------------------------------------------------------------ findings
+    with _section("LangGraph steps of the latest run", "The workflow as LangGraph ran it, step by step, from its own event stream."):
+        st.image(str(ROOT / "docs" / "langgraph_workflow.png"), width=520)
+        evs = [e for e in mem.events(DEAL) if e.get("type") in ("graph_step", "graph_paused")]
+        if evs:
+            last_run = evs[-1].get("run_id")
+            rows = [e for e in evs if e.get("run_id") == last_run]
+            st.dataframe(pd.DataFrame([{"#": n, "LangGraph node": (e.get("payload") or e).get("node"),
+                                        "Event": "paused for approval" if e.get("type") == "graph_paused" else "step finished"}
+                                       for n, e in enumerate(rows, 1)]), hide_index=True, width="stretch")
+
 def page_findings() -> None:
     _deal_header("Findings", "Every finding that passed the Red Team, the Guardrails and the Judge, with its evidence.")
     if not findings:
@@ -617,7 +627,11 @@ def page_findings() -> None:
         st.markdown(f"<div class='dra-section' style='margin-top:0.8rem'>{SEV[sev]} {sev} severity · {len(group)}</div>",
                     unsafe_allow_html=True)
         for fd in group:
-            with st.expander(f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])}"):
+            lc = (fd.get("metric") or {}).get("engine") == "LangChain agent"
+            with st.expander(f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])}" + (" · LangChain agent" if lc else "")):
+                if lc:
+                    st.caption("Found by a LangChain tool-calling agent, which chose these tools itself: "
+                               + ", ".join(fd["metric"].get("tool_calls") or []))
                 st.write(fd["claim"])
                 if fd.get("so_what"):
                     st.info(f"**So what:** {fd['so_what']}")

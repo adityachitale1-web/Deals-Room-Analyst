@@ -83,6 +83,19 @@ def _polish(owner: str, findings: list[dict]) -> None:
 def _adhoc(owner: str, question: str) -> dict:
     """Open question: LLM-written SQL (validated, read-only, permission-checked), else hybrid search, else a gap."""
     b = belt()
+    from app.agents import lc_agent
+
+    if lc_agent.available():
+        emit("langchain_agent", owner, detail=f"LangChain agent investigating: {question[:120]}")
+        try:
+            got = lc_agent.investigate(owner, OWNERS[owner], FOCUS[owner], question, schema_text(b.role), deal()["currency"])
+        except Exception as e:  # noqa: BLE001  (any agent failure falls back to the fixed path below)
+            got = None
+            emit("langchain_agent", owner, detail=f"LangChain agent failed, using the fixed path: {str(e)[:160]}")
+        if got:
+            emit("langchain_agent", owner, detail=f"LangChain agent answered with {len(got['metric']['tool_calls'])} tool calls: "
+                                                  + ", ".join(got["metric"]["tool_calls"]))
+            return got
     if llm_available():
         system = sop(owner) + (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
                   "SELECT over this data room schema that answers the task. Prefer the std_* views (standard fields mapped "
