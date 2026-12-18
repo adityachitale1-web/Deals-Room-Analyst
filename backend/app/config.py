@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     # Loop caps keep every run to a few minutes.
     max_rework_rounds: int = 2
     max_plan_rounds: int = 2
+    require_approval: bool = True     # a person must approve the IC memo before the review is final (LangGraph interrupt)
     # Small pause between agent steps so the live UI is watchable. 0 in tests.
     step_delay_s: float = 0.35
 

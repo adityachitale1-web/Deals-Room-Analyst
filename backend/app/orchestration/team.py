@@ -17,7 +17,7 @@ import operator
 from typing import Annotated, Any, Callable, TypedDict
 
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Send
+from langgraph.types import Send, interrupt
 
 from app.agents import deal_lead, guardrails, judge, librarian, memo, red_team, specialists
 from app.agents.context import set_context
@@ -115,6 +115,32 @@ def node_memo(state: TeamState) -> dict:
     return {}
 
 
+def node_approval(state: TeamState) -> dict:
+    """Human in the loop: the run pauses here (LangGraph interrupt) until a person approves the IC memo or sends it
+    back. The state is saved by the checkpointer, so the run resumes exactly here when the decision arrives."""
+    _ctx(state)
+    from app.agents.context import emit
+    from app.memory.store import get_memory
+
+    mem = get_memory()
+    m = mem.memo(state["deal_id"]) or {}
+    mem.request_approval(state["deal_id"], state["run_id"])
+    emit("approval_requested", "deal_lead", score=m.get("score"), recommendation=m.get("recommendation"))
+    decision = interrupt({"ask": "Approve the IC memo?", "score": m.get("score"), "recommendation": m.get("recommendation")})
+    status = "approved" if (decision or {}).get("decision") == "approve" else "sent_back"
+    by, note = (decision or {}).get("by") or "Deal team", (decision or {}).get("note") or ""
+    mem.decide_approval(state["deal_id"], status, by, note)
+    mem.add_timeline(state["deal_id"], "approval", f"IC memo {status.replace('_', ' ')} by {by}" + (f": {note}" if note else ""),
+                     speaker=by)
+    mem.append_audit(state["deal_id"], state["run_id"], "human", f"memo_{status}", {"by": by}, {"note": note}, [])
+    emit("approval_decided", "deal_lead", status=status, by=by, note=note)
+    return {}
+
+
+def route_after_memo(state: TeamState) -> str:
+    return "ic_approval" if not state.get("question") and get_settings().require_approval else END
+
+
 def route_start(state: TeamState) -> str:
     """Questions skip triage when the Librarian has already built the knowledge graph."""
     if state.get("question") and get_graph().nodes(state["deal_id"], "Document"):
@@ -146,7 +172,7 @@ def route_after_review(state: TeamState) -> Any:
     return _fan_out(state) or "deal_lead_memo"
 
 
-def build_graph():
+def build_graph(checkpointer="default"):
     g = StateGraph(TeamState)
     g.add_node("librarian", node_librarian)
     g.add_node("deal_lead_plan", node_plan)
@@ -167,8 +193,27 @@ def build_graph():
     g.add_edge("guardrails", "judge")
     g.add_edge("judge", "deal_lead_review")
     g.add_conditional_edges("deal_lead_review", route_after_review, ["specialist", "deal_lead_memo"])
-    g.add_edge("deal_lead_memo", END)
-    return g.compile()
+    g.add_node("ic_approval", node_approval)
+    g.add_conditional_edges("deal_lead_memo", route_after_memo, ["ic_approval", END])
+    g.add_edge("ic_approval", END)
+    return g.compile(checkpointer=_checkpointer() if checkpointer == "default" else checkpointer)
+
+
+def _checkpointer():
+    """Every step's state is saved (LangGraph checkpointer), keyed by run id. SQLite on disk so a paused run
+    survives a page reload; in memory if the file can't be opened."""
+    import sqlite3
+
+    try:
+        from langgraph.checkpoint.sqlite import SqliteSaver
+
+        path = get_settings().work_dir / "checkpoints.sqlite"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return SqliteSaver(sqlite3.connect(str(path), check_same_thread=False))
+    except Exception:  # noqa: BLE001
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        return InMemorySaver()
 
 
 TEAM_GRAPH = build_graph()

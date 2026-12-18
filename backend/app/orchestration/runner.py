@@ -68,9 +68,71 @@ def active_run(deal_id: str) -> Run | None:
     return RUNS.get(rid) if rid else None
 
 
-def _invoke(run: Run, state: dict) -> None:
-    TEAM_GRAPH.invoke({"deal_id": run.deal_id, "run_id": run.run_id, "drafted": [], **state}, {"recursion_limit": 80})
+NODE_AGENT = {"librarian": "librarian", "deal_lead_plan": "deal_lead", "specialist": "specialists", "red_team": "red_team",
+              "rework_dispatch": "deal_lead", "guardrails": "guardrails", "judge": "judge", "deal_lead_review": "deal_lead",
+              "deal_lead_memo": "deal_lead", "ic_approval": "human"}
+
+
+def _config(run_id: str, deal_id: str = "", kind: str = "") -> dict:
+    """thread_id keys the checkpoint; run_name, tags and metadata label the trace in LangSmith (if tracing is on)."""
+    return {"configurable": {"thread_id": run_id}, "recursion_limit": 80,
+            "run_name": f"Deal Room team: {kind or 'run'} ({deal_id or run_id})",
+            "tags": ["deal-room-analyst", kind or "run"], "metadata": {"deal_id": deal_id, "run_id": run_id}}
+
+
+def _stream(run: Run, payload) -> bool:
+    """Run the LangGraph team, forwarding LangGraph's own step stream to the dashboard.
+    Returns True if the graph paused for a human decision (an interrupt)."""
+    paused = False
+    for chunk in TEAM_GRAPH.stream(payload, _config(run.run_id, run.deal_id, run.kind), stream_mode="updates"):
+        for node in chunk:
+            if node == "__interrupt__":
+                paused = True
+                run.emit({"type": "graph_paused", "agent": "deal_lead", "node": "ic_approval",
+                          "detail": "Waiting for a person to approve the IC memo"})
+            else:
+                run.emit({"type": "graph_step", "agent": NODE_AGENT.get(node, node), "node": node})
     _sync_interactions(run.deal_id)
+    return paused
+
+
+def _invoke(run: Run, state: dict) -> bool:
+    return _stream(run, {"deal_id": run.deal_id, "run_id": run.run_id, "drafted": [], **state})
+
+
+def decide_approval(deal_id: str, decision: str, *, by: str = "Deal team", note: str = "") -> dict:
+    """Resume the paused LangGraph run from its checkpoint with the person's decision."""
+    from langgraph.types import Command
+
+    mem = get_memory()
+    ap = mem.approval(deal_id)
+    if not ap or ap["status"] != "pending":
+        return {"ok": False, "reason": "Nothing is waiting for approval."}
+    run = RUNS.get(ap["run_id"]) or Run(deal_id, ap["run_id"])
+    EMITTERS[run.run_id] = run.emit
+    set_context(deal_id, run.emit)
+    resumed = True
+    try:
+        if TEAM_GRAPH.get_state(_config(run.run_id)).next:
+            _stream(run, Command(resume={"decision": decision, "by": by, "note": note}))
+        else:
+            resumed = False
+    except Exception:  # noqa: BLE001  (checkpoint lost, e.g. after an app restart): record the decision directly
+        log.exception("Could not resume the paused run")
+        resumed = False
+    if not resumed:
+        status = "approved" if decision == "approve" else "sent_back"
+        mem.decide_approval(deal_id, status, by, note)
+        mem.append_audit(deal_id, run.run_id, "human", f"memo_{status}", {"by": by}, {"note": note, "resumed": False}, [])
+    EMITTERS.pop(run.run_id, None)
+    ap = mem.approval(deal_id)
+    mem.set_deal_status(deal_id, "approved" if ap["status"] == "approved" else "sent_back")
+    for e in reversed(mem.episodes(deal_id, "review")):
+        if e["run_id"] == run.run_id:
+            mem.finish_episode(e["episode_id"], e["status"], f"{e['summary']} IC memo {ap['status'].replace('_', ' ')} by {by}.",
+                               {**(e["details"] or {}), "approval": ap})
+            break
+    return {"ok": True, "status": ap["status"], "resumed_from_checkpoint": resumed}
 
 
 def _sync_interactions(deal_id: str) -> None:
@@ -106,8 +168,8 @@ def start_run(deal_id: str, *, role: str | None = None, background: bool = True)
         ep = episodic.start(deal_id, run.run_id, "review", goal)
         run.emit({"type": "run_started", "agent": "deal_lead", "mode": "full"})
         try:
-            _invoke(run, {"question": None, "role": role})
-            mem.set_deal_status(deal_id, "complete")
+            paused = _invoke(run, {"question": None, "role": role})
+            mem.set_deal_status(deal_id, "awaiting_approval" if paused else "complete")
             episodic.finish_review(ep, deal_id, "complete")
             run.emit({"type": "run_finished", "agent": "deal_lead"})
         except Exception as e:  # noqa: BLE001

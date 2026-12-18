@@ -127,6 +127,22 @@ deal_lead_review → deal_lead_memo (IC memo, or the answer to a question)
   firewall blocks Bolt's port 7687), and in a local store otherwise (mirrored to DuckDB, so a
   deleted Aura instance can be rebuilt with `python -m app.graphdb.sync`).
 
+## LangGraph workflow, approval step and LangSmith
+
+![LangGraph workflow](docs/langgraph_workflow.png)
+
+The team is a LangGraph `StateGraph` defined in `backend/app/orchestration/team.py`. Every step's state is saved by a
+checkpointer (SQLite in the work folder). A full review pauses at `ic_approval` (a LangGraph interrupt) until a person
+approves the IC memo or sends it back on the Deal summary page; the run then resumes from its checkpoint. The dashboard
+receives LangGraph's own step stream (`stream_mode="updates"`).
+
+- **LangSmith traces:** add `LANGSMITH_API_KEY` to the Streamlit Secrets (optional `LANGSMITH_PROJECT`, default
+  `deal-room-analyst`). Every run then appears at smith.langchain.com under Tracing Projects. Traces include the
+  document text the agents read, so use sample data only.
+- **LangGraph Studio:** on your own computer, `pip install -r requirements.txt "langgraph-cli[inmem]"`, then
+  `langgraph dev` in the repo root opens the graph in Studio (`langgraph.json` points at `backend/app/orchestration/studio.py`).
+  Start a run with `{"deal_id": "najm", "run_id": "studio-1"}`.
+
 ## The four kinds of agent memory
 
 | Memory | What it holds | Where it lives |

@@ -6,7 +6,10 @@ pydantic>=2.9
 pydantic-settings>=2.6
 
 # Agents + LLM
-langgraph>=0.2.56
+langgraph>=1.0
+langgraph-checkpoint-sqlite>=3.0
+langchain>=1.0
+langchain-anthropic>=1.0
 anthropic>=2.22
 openai>=1.54
 

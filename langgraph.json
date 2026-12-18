@@ -1,0 +1,10 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "python_version": "3.11",
+  "dependencies": [
+    "./backend"
+  ],
+  "graphs": {
+    "deal_room_team": "./backend/app/orchestration/studio.py:graph"
+  }
+}

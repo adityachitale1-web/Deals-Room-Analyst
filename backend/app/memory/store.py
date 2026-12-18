@@ -15,6 +15,7 @@ something said in meeting 1. Tables:
   discrepancies  automatic conflicts between facts with the same key
   questions    the Q&A tracker: follow-up questions for the seller
   audit_log    append-only, hash-chained record of every agent action
+  approvals    the human sign-off on the latest IC memo (pending, approved, sent back)
   episodes     episodic memory: one row per run (review, question, seller round, upload),
                with its goal, outcome and a snapshot of the result; never cleared by a new run
   graph_nodes / graph_edges   local copy of the knowledge and context graphs
@@ -71,6 +72,9 @@ CREATE TABLE IF NOT EXISTS graph_edges (src VARCHAR, rel VARCHAR, dst VARCHAR, d
 CREATE TABLE IF NOT EXISTS episodes (
   episode_id VARCHAR PRIMARY KEY, deal_id VARCHAR, run_id VARCHAR, kind VARCHAR, goal VARCHAR, started_at TIMESTAMP,
   finished_at TIMESTAMP, status VARCHAR, summary VARCHAR, details JSON);
+CREATE TABLE IF NOT EXISTS approvals (
+  deal_id VARCHAR PRIMARY KEY, run_id VARCHAR, status VARCHAR, decided_by VARCHAR, note VARCHAR,
+  requested_at TIMESTAMP, decided_at TIMESTAMP);
 CREATE TABLE IF NOT EXISTS events (
   deal_id VARCHAR, run_id VARCHAR, seq INTEGER, ts TIMESTAMP, type VARCHAR, agent VARCHAR, payload JSON);
 """
@@ -140,8 +144,21 @@ class DealMemory:
 
     def reset_analysis(self, deal_id: str) -> None:
         """Clear the previous run's analysis but keep the deal timeline (meetings, Q&A)."""
-        for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions"):
+        for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions", "approvals"):
             self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
+
+    # ---------- human approval of the IC memo ----------
+    def request_approval(self, deal_id: str, run_id: str) -> None:
+        self._exec("DELETE FROM approvals WHERE deal_id=?", [deal_id])
+        self._exec("INSERT INTO approvals VALUES (?,?,'pending',NULL,NULL,?,NULL)", [deal_id, run_id, _now()])
+
+    def decide_approval(self, deal_id: str, status: str, by: str, note: str) -> None:
+        self._exec("UPDATE approvals SET status=?, decided_by=?, note=?, decided_at=? WHERE deal_id=?",
+                   [status, by, note, _now(), deal_id])
+
+    def approval(self, deal_id: str) -> dict | None:
+        r = self._rows("SELECT * FROM approvals WHERE deal_id=?", [deal_id])
+        return r[0] if r else None
 
     # ---------- episodes (episodic memory) ----------
     def add_episode(self, deal_id: str, run_id: str, kind: str, goal: str) -> str:

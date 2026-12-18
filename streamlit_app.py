@@ -23,11 +23,16 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 # Secrets become environment variables before the engine reads its settings.
 try:
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_EFFORT", "OPENAI_API_KEY", "OPENAI_MODEL_NAME", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE"):
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_EFFORT", "OPENAI_API_KEY", "OPENAI_MODEL_NAME", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE",
+              "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT"):
         if k in st.secrets and not os.environ.get(k):
             os.environ[k] = str(st.secrets[k])
 except Exception:  # noqa: BLE001  (no secrets file locally)
     pass
+# LangSmith: with a key, every LangGraph run and LangChain agent call is traced to the user's LangSmith project.
+if os.environ.get("LANGSMITH_API_KEY"):
+    os.environ.setdefault("LANGSMITH_TRACING", "true")
+    os.environ.setdefault("LANGSMITH_PROJECT", "deal-room-analyst")
 os.environ.setdefault("STEP_DELAY_S", "0")
 os.chdir(ROOT / "backend")  # the engine reads backend/.env when present (local runs)
 
@@ -40,7 +45,7 @@ from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
 from app.llm import llm_available, model_label  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
-from app.orchestration.runner import active_run, start_ask, start_run, start_seller_review  # noqa: E402
+from app.orchestration.runner import active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
 from app.rules import available_packs, deal, rules  # noqa: E402
 from app.vdr.acl import ROLE_LABELS  # noqa: E402
 
@@ -262,8 +267,32 @@ def _clock(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone(timedelta(hours=4))).strftime("%H:%M") + " GST"
 
 
+def approval_box() -> None:
+    """Human in the loop: the LangGraph run is paused until someone approves the IC memo or sends it back."""
+    ap = mem.approval(DEAL)
+    if not ap:
+        return
+    if ap["status"] != "pending":
+        word = "approved" if ap["status"] == "approved" else "sent back"
+        st.info(f"**IC memo {word}** by {ap['decided_by']}" + (f": {ap['note']}" if ap.get("note") else "") + ".",
+                icon=":material/verified_user:" if ap["status"] == "approved" else ":material/undo:")
+        return
+    with st.container(border=True):
+        st.markdown("**:orange[Waiting for your approval.]** The agents have finished and drafted the IC memo. The run is "
+                    "paused (a LangGraph interrupt) until a person approves the memo or sends it back. Read it under **IC memo** first.")
+        note = st.text_input("Note for the record (optional)", key="approval_note")
+        a, b, _ = st.columns([1, 1, 2])
+        if a.button("Approve memo", type="primary", icon=":material/check:", width="stretch"):
+            decide_approval(DEAL, "approve", by="Deal team", note=note)
+            st.rerun()
+        if b.button("Send back", icon=":material/undo:", width="stretch"):
+            decide_approval(DEAL, "send_back", by="Deal team", note=note)
+            st.rerun()
+
+
 def review_status() -> None:
     """Banner on the Deal summary page: running (with live progress), complete, or failed."""
+    approval_box()
     run = active_run(DEAL)
     if run is None:
         if memo:
@@ -279,7 +308,8 @@ def review_status() -> None:
         st.error(f"**The review stopped with an error** after {mins} min: {failed.get('error')}. Press Re-run to try again.",
                  icon=":material/error:")
     else:
-        st.success(f"**Full review complete** at {_clock(run.finished_at or time.time())} (took {mins} min). "
+        pending = (mem.approval(DEAL) or {}).get("status") == "pending"
+        st.success(f"**{'Agents finished, memo awaiting approval' if pending else 'Full review complete'}** at {_clock(run.finished_at or time.time())} (took {mins} min). "
                    + (f"Score {memo['score']}/100, {memo['recommendation'].lower()}." if memo else ""), icon=":material/task_alt:")
         if not st.session_state.get(f"toasted_{run.run_id}"):
             st.session_state[f"toasted_{run.run_id}"] = True
@@ -720,6 +750,7 @@ def clause_table(reg: dict) -> None:
 # ------------------------------------------------------------------ memo and audit
 def page_memo() -> None:
     _deal_header('Investment committee memo', 'Drafted by the Deal Lead from verified findings only. Every claim cites the data room.')
+    approval_box()
     if memo:
         st.download_button("Download memo (.md)", memo["markdown"], file_name=f"{DEAL}_IC_memo.md", icon=":material/download:")
         with st.container(border=True):
