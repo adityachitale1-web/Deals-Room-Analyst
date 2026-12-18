@@ -716,6 +716,8 @@ def _verdict_box(fd: dict) -> None:
                             label_visibility="collapsed", placeholder="Why? (optional)")
         if c.button("Save", key=f"vs_{fd['finding_id']}", disabled=not v, width="stretch"):
             mem.add_feedback(DEAL, fd, v, note, ROLE_LABELS[role])
+            from app.agents.trace import sync_memory_safe
+            sync_memory_safe(DEAL)
             st.toast("Verdict saved", icon=":material/check:")
         if mine:
             st.caption(f"Saved: {VERDICTS[mine['verdict']]}" + (f" · {mine['comment']}" if mine.get("comment") else ""))

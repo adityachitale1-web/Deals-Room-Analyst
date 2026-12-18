@@ -135,6 +135,8 @@ def decide_approval(deal_id: str, decision: str, *, by: str = "Deal team", note:
             mem.finish_episode(e["episode_id"], e["status"], f"{e['summary']} IC memo {ap['status'].replace('_', ' ')} by {by}.",
                                {**(e["details"] or {}), "approval": ap})
             break
+    from app.agents.trace import sync_memory_safe
+    sync_memory_safe(deal_id)
     return {"ok": True, "status": ap["status"], "resumed_from_checkpoint": resumed}
 
 

@@ -16,3 +16,25 @@ def test_review_pauses_for_approval_and_resumes_from_checkpoint(team_run):
         assert not TEAM_GRAPH.get_state(_config(run.run_id)).next
     assert mem.approval("t")["status"] == "approved"
     assert any(e["action"] == "memo_approved" for e in mem.audit_log("t"))
+
+
+def test_memory_is_mirrored_into_the_context_graph(team_run):
+    from app.agents.trace import sync_memory
+    from app.graphdb.store import get_graph
+    from app.orchestration.runner import decide_approval
+
+    run, mem = team_run
+    if mem.approval("t")["status"] == "pending":
+        decide_approval("t", "approve", by="Tester", note="ok")
+    f = mem.findings("t")[0]
+    mem.add_feedback("t", f, "agree", "", "Deal team")
+    out = sync_memory("t")
+    assert out["episodes"] >= 1 and out["procedures"] >= 5 and out["verdicts"] >= 1 and out["approval"]
+    g = get_graph()
+    labels = {n["label"] for n in g.nodes("t", graph="context")}
+    assert {"Episode", "Procedure", "Approval", "Verdict", "Reviewer"} <= labels
+    ep = g.nodes("t", "Episode")[0]
+    assert any(n.get("label") == "AgentRun" for n in g.neighbours(ep["uid"], "RECORDED_AS"))
+    appr = g.nodes("t", "Approval")[0]
+    assert appr["status"] == "approved"
+    assert sync_memory("t")["episodes"] == out["episodes"]          # idempotent

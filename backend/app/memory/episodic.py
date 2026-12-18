@@ -40,11 +40,21 @@ def finish_review(episode_id: str, deal_id: str, status: str, error: str | None 
     else:
         summary = f"Review failed: {error or 'unknown error'}"[:300]
     get_memory().finish_episode(episode_id, status, summary, {**snap, "procedures": used(REVIEW_AGENTS)})
+    _mirror(deal_id)
 
 
 def finish(episode_id: str, status: str, summary: str, details: dict | None = None, agents: list[str] | None = None) -> None:
-    get_memory().finish_episode(episode_id, status, summary[:500],
-                                {**(details or {}), "procedures": used(agents or [])})
+    mem = get_memory()
+    mem.finish_episode(episode_id, status, summary[:500], {**(details or {}), "procedures": used(agents or [])})
+    ep = next((e for e in mem._rows("SELECT deal_id FROM episodes WHERE episode_id=?", [episode_id])), None)
+    if ep:
+        _mirror(ep["deal_id"])
+
+
+def _mirror(deal_id: str) -> None:
+    from app.agents.trace import sync_memory_safe
+
+    sync_memory_safe(deal_id)
 
 
 def compare_reviews(deal_id: str) -> dict | None:

@@ -6,7 +6,9 @@
                     sourced_from, contradicts, ...)
   context graph     what the agents did and why: Question, Task, AgentRun,
                     ToolCall, Finding, Challenge, MemoLine, linked to the
-                    documents they read and the facts they produced
+                    documents they read and the facts they produced; plus the
+                    team's memory: Episode, Procedure, Approval (human IC
+                    sign-off) and Verdict (reviewer feedback)
 
 Every write goes to a local NetworkX copy (persisted in the deal memory DB) and,
 when NEO4J_URI is set and reachable, to Neo4j as well. Reads use Neo4j when it
@@ -29,7 +31,8 @@ log = logging.getLogger(__name__)
 
 KNOWLEDGE = {"Company", "Subsidiary", "Customer", "Supplier", "Lender", "Landlord", "Contract", "Clause", "Person",
              "Document", "Fact", "Period", "Issue", "Entity", "Counterparty", "Gap", "SellerAnswer", "Rule"}
-CONTEXT = {"Question", "Task", "AgentRun", "ToolCall", "Finding", "Challenge", "MemoLine", "Agent"}
+CONTEXT = {"Question", "Task", "AgentRun", "ToolCall", "Finding", "Challenge", "MemoLine", "Agent",
+           "Episode", "Procedure", "Approval", "Reviewer", "Verdict"}
 
 
 QUERY_TIMEOUT_S = 30
