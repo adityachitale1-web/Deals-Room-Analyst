@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 
 class Run:
     def __init__(self, deal_id: str, run_id: str, kind: str = "full"):
+        from app import usage
+
+        usage.begin(deal_id, run_id)  # meter model calls against this run
         self.deal_id, self.run_id, self.kind = deal_id, run_id, kind
         self.events: list[dict] = []
         self.done = threading.Event()

@@ -216,7 +216,7 @@ def _llm_classify(file: str, title: str, head: str) -> str | None:
         return None
     try:
         out = ask_json("You classify due-diligence data room documents. Answer JSON {\"type\": <one of the ids, or null>}.",
-                       f"Types: {', '.join(t for t, *_ in DOC_TYPES)}\nFile: {file}\nTitle: {title}\nStart: {head[:1200]}")
+                       f"Types: {', '.join(t for t, *_ in DOC_TYPES)}\nFile: {file}\nTitle: {title}\nStart: {head[:1200]}", tier="light")
         t = (out or {}).get("type")
         return t if t in TYPE_LABEL else None
     except Exception:  # noqa: BLE001

@@ -260,6 +260,20 @@ cd backend
 python ../eval/run_unseen.py --seeds 20      # about 5 minutes without a model key
 ```
 
+- **Money at stake.** Findings can be ranked by what they could cost the investor (`backend/app/stake.py`).
+  Firm amounts come first: unsupported EBITDA times the deal multiple, plus debt-like items such as unprovided
+  tax. Worst cases (revenue with change-of-control rights, the largest customer) are kept separate and never
+  outrank firm amounts. Findings that can't be priced stay unquantified.
+- **Exports.** The IC memo downloads as Word. A diligence tracker downloads as Excel, with sheets for the red
+  flags ranked by money at stake, the seller requests, the contradicted claims and the reviewer verdicts.
+- **Cost and speed.** Every model call is metered (model, tokens, seconds, USD) against its run, and the page
+  shows the cost of each review. Simple steps (rewording search queries, routing questions, classifying
+  documents) go to a cheaper model (`ANTHROPIC_LIGHT_MODEL`, default Claude Haiku 5.5). Reading, judging and
+  writing stay on the main model.
+- **Confidentiality.** See [docs/CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md), or the **Data room > Data and
+  privacy** page in the app. **Delete this deal** removes the files, the index, the deal memory, both graphs and
+  the saved run state.
+
 ## Evaluate it
 
 ```bash

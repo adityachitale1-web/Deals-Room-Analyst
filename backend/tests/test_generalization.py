@@ -96,3 +96,42 @@ def test_carve_out_of_a_logistics_business_adds_structure_and_sector_work():
     assert out["type"].startswith("Carve-out") and out["sector"] == "Logistics and transport"
     assert out["focus"] == out["n_focus"] >= 8 and "focus areas" in out["rationale"]
     assert out["tsa"] and out["memo"]          # the missing transition services agreement is raised
+
+
+DELETE = r'''
+import io, json, zipfile, os
+from pathlib import Path
+from app import workspace
+from app.config import get_settings
+from app.memory.store import get_memory
+from app.orchestration.runner import start_run
+src = Path("../data/samples/ledgerly_uk/dataroom")
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    for p in sorted(x for x in src.rglob("*") if x.is_file()):
+        z.write(p, str(p.relative_to(src)))
+r = workspace.create_deal({"name": "Project Delete Me", "target": "Ledgerly Ltd", "deal_type": "growth_equity",
+                           "jurisdiction": "uk", "sector": "saas", "currency": "GBP", "as_of": "2026-01-31"}, [("room.zip", buf.getvalue())])
+workspace.activate(r["deal_id"])
+start_run(r["deal_id"], background=False)
+mem = get_memory()
+before = len(mem.findings(r["deal_id"]))
+try:
+    workspace.delete_deal(next(d["deal_id"] for d in workspace.list_deals() if d["sample"]))
+    sample_blocked = False
+except PermissionError:
+    sample_blocked = True
+rec = workspace.delete_deal(r["deal_id"])
+left = {t: mem._rows(f"SELECT COUNT(*) AS n FROM {t} WHERE deal_id=?", [r["deal_id"]])[0]["n"] for t in ("findings", "audit_log", "memo", "episodes")}
+print(json.dumps({"before": before, "left": left, "listed": any(d["deal_id"] == r["deal_id"] for d in workspace.list_deals()),
+                  "folder": (get_settings().work_dir / "deals" / r["deal_id"]).exists(), "sample_blocked": sample_blocked,
+                  "logged": (get_settings().work_dir / "deletions.log").exists()}))
+'''
+
+
+def test_delete_an_uploaded_deal_removes_everything():
+    r = _run(["-c", DELETE], tempfile.mkdtemp())
+    assert r.returncode == 0, r.stderr[-2000:]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["before"] > 0 and sum(out["left"].values()) == 0
+    assert not out["listed"] and not out["folder"] and out["sample_blocked"] and out["logged"]

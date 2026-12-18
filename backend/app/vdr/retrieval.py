@@ -265,7 +265,7 @@ def _rewrites(query: str) -> tuple[str, ...]:
     out = ask_json("You help search a private equity data room (contracts, accounts, board papers, policies). Rewrite "
                    "the question as up to 3 short search queries using the words such documents typically use "
                    "(legal, accounting and deal terms). Do not answer it.",
-                   json.dumps({"question": query}) + '\nReturn {"queries": ["...", "..."]}')
+                   json.dumps({"question": query}) + '\nReturn {"queries": ["...", "..."]}', tier="light")
     qs = [str(q) for q in (out or {}).get("queries", []) if isinstance(q, str) and q.strip()][:3]
     return tuple(qs)
 

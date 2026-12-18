@@ -67,17 +67,22 @@ def model_label() -> str | None:
     return f"{'Claude' if s.llm_provider == 'anthropic' else 'OpenAI'} ({s.llm_model})"
 
 
-def _claude(system: str, user: str) -> str | None:
+def _claude(system: str, user: str, tier: str = "main") -> str | None:
+    import time
+
+    from app import usage
+
     s = get_settings()
-    resp = _client().beta.messages.create(
-        model=s.anthropic_model,
-        max_tokens=16000,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-        output_config={"effort": s.anthropic_effort},
-        betas=[_FALLBACK_BETA],
-        fallbacks="default",
-    )
+    light = tier == "light" and s.anthropic_light_model and s.anthropic_light_model != s.anthropic_model
+    model = s.anthropic_light_model if light else s.anthropic_model
+    kw: dict = {"model": model, "max_tokens": 4000 if light else 16000, "system": system,
+                "messages": [{"role": "user", "content": user}], "output_config": {"effort": "low" if light else s.anthropic_effort}}
+    t0 = time.time()
+    if light:  # Haiku has no server-side refusal fallback; a refusal just falls back to the deterministic path
+        resp = _client().messages.create(**kw)
+    else:
+        resp = _client().beta.messages.create(**kw, betas=[_FALLBACK_BETA], fallbacks="default")
+    usage.record(getattr(resp, "model", None) or model, tier, getattr(resp, "usage", None), time.time() - t0)
     if resp.stop_reason == "refusal":
         log.warning("Claude declined the request; using the deterministic path")
         return None
@@ -99,7 +104,8 @@ def _parse_json(text: str | None) -> dict | None:
     return out if isinstance(out, dict) else None
 
 
-def ask_json(system: str, user: str) -> dict | None:
+def ask_json(system: str, user: str, tier: str = "main") -> dict | None:
+    """tier="light" sends simple steps (rewording, routing, classifying) to the cheaper model."""
     if _FAKE is not None:
         return _FAKE(system, user)
     client = _client()
@@ -107,7 +113,7 @@ def ask_json(system: str, user: str) -> dict | None:
         return None
     try:
         if get_settings().llm_provider == "anthropic":
-            return _parse_json(_claude(system + "\nRespond with a single JSON object and nothing else.", user))
+            return _parse_json(_claude(system + "\nRespond with a single JSON object and nothing else.", user, tier))
         resp = client.chat.completions.create(
             model=get_settings().openai_model_name,
             response_format={"type": "json_object"},
@@ -122,7 +128,7 @@ def ask_json(system: str, user: str) -> dict | None:
         return None
 
 
-def ask_text(system: str, user: str) -> str | None:
+def ask_text(system: str, user: str, tier: str = "main") -> str | None:
     if _FAKE is not None:
         out = _FAKE(system, user)
         return out.get("text") if isinstance(out, dict) else None
@@ -131,7 +137,7 @@ def ask_text(system: str, user: str) -> str | None:
         return None
     try:
         if get_settings().llm_provider == "anthropic":
-            return _claude(system, user)
+            return _claude(system, user, tier)
         resp = client.chat.completions.create(
             model=get_settings().openai_model_name,
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],

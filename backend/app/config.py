@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: str = "medium"  # low | medium | high | xhigh | max
+    # Cheaper model for simple steps (search-query rewording, question routing, document classification).
+    # Set to the main model's name to use one model everywhere.
+    anthropic_light_model: str = "claude-haiku-5-5"
     openai_api_key: str = ""
     openai_model_name: str = "gpt-5.4"
     llm_timeout_s: float = 120.0

@@ -49,11 +49,15 @@ def estimate(deal_id: str, overrides: dict | None = None) -> dict | None:
     check_min = len(findings) * a["minutes_to_review_finding"] + questions * a["minutes_to_review_question"]
     agent_min = (secs or 0) / 60
     saved_h = max(0.0, (manual_min - check_min - agent_min) / 60)
+    from app import usage
+
+    model_cost = usage.summary(deal_id, run)["total"]["cost_usd"]
     return {
         "documents": docs, "analyses": len(items), "claims_contradicted": claims, "findings": len(findings), "questions": questions,
         "manual_hours": round(manual_min / 60, 1), "manual_days": round(manual_min / 60 / a["hours_per_day"], 1),
         "agent_minutes": round(agent_min, 1) if secs else None, "human_check_hours": round(check_min / 60, 1),
         "hours_saved": round(saved_h, 1), "days_saved": round(saved_h / a["hours_per_day"], 1),
-        "cost_saved_usd": round(saved_h * a["hourly_cost_usd"]),
+        "cost_saved_usd": round(saved_h * a["hourly_cost_usd"] - model_cost),
+        "model_cost_usd": round(model_cost, 2),
         "assumptions": a,
     }

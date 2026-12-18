@@ -43,7 +43,7 @@ from app import workspace  # noqa: E402
 from app.agents.trace import AGENT_NAMES  # noqa: E402
 from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
-from app import impact, value  # noqa: E402
+from app import exports, impact, stake, value  # noqa: E402
 from app.llm import llm_available, model_label  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
 from app.orchestration.runner import active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
@@ -376,11 +376,14 @@ def page_home() -> None:
                         "and use **Ask the Analyst** (in the sidebar, or the button at the top right of every page) for follow-up questions.")
         return
     left, right = st.columns([1.5, 1])
-    with left, _section("Top risks", "Verified by the Red Team, the Guardrails and the Judge."):
-        risks = sorted([f for f in verified if f["kind"] == "risk"], key=lambda f: ("High", "Medium", "Low").index(f["severity"]))
+    with left, _section("Top risks by money at stake", "Firm amounts (price and debt-like items) first, then worst cases, "
+                        "then risks that can't be priced. Verified by the Red Team, the Guardrails and the Judge."):
+        risks = stake.ranked([f for f in verified if f["kind"] == "risk"], px)
         for f in risks[:6]:
-            st.markdown(f"{SEV[f['severity']]} **{f['title']}**  \n<span style='color:#6b6b6b;font-size:0.88em'>{f['category']}"
-                        f" · {AGENT_NAMES.get(f['owner'], f['owner'])}</span>", unsafe_allow_html=True)
+            st.markdown(f"{SEV[f['severity']]} **{f['title']}**" + (f" · **{CUR} {f['stake']['amount_m']:,.1f}m** {f['stake']['kind']}"
+                                                                     if f["stake"] else "")
+                        + f"  \n<span style='color:#6b6b6b;font-size:0.88em'>{f['category']} · {AGENT_NAMES.get(f['owner'], f['owner'])}"
+                        + (f" · {f['stake']['method']}" if f["stake"] else "") + "</span>", unsafe_allow_html=True)
         st.page_link(PAGES["findings"], label="All findings with their evidence", icon=":material/arrow_forward:")
     with right, _section("Read next"):
         for key, label in (("memo", "Investment committee memo"),
@@ -403,7 +406,8 @@ def _value_strip() -> None:
         k[1].metric("Agents took", f"{v['agent_minutes']} min" if v["agent_minutes"] is not None else "–",
                     f"+ {v['human_check_hours']} h for a person to check", delta_color="off", delta_arrow="off", border=True)
         k[2].metric("Time saved", f"{v['hours_saved']} h", f"{v['days_saved']} days", delta_color="off", delta_arrow="off", border=True)
-        k[3].metric("Cost saved (estimate)", f"USD {v['cost_saved_usd']:,}", f"at USD {v['assumptions']['hourly_cost_usd']}/h",
+        k[3].metric("Cost saved (estimate)", f"USD {v['cost_saved_usd']:,}",
+                    f"at USD {v['assumptions']['hourly_cost_usd']:g}/h, after USD {v['model_cost_usd']:,.2f} of model cost",
                     delta_color="off", delta_arrow="off", border=True)
         st.page_link(PAGES["impact"], label="How this is worked out, accuracy on unseen deals and practitioner feedback",
                      icon=":material/arrow_forward:")
@@ -651,20 +655,29 @@ def page_findings() -> None:
     pick_a = f3.multiselect("Agent", agents, format_func=lambda a: AGENT_NAMES.get(a, a), placeholder="All agents")
     shown = [x for x in verified if x["severity"] in sevs and (not pick_c or x["category"] in pick_c)
              and (not pick_a or x["owner"] in pick_a)]
+    stakes = stake.estimate(verified, px)
+    t, d = st.columns([3, 1.2], vertical_alignment="center")
+    by_money = t.toggle("Rank by money at stake", help="Firm amounts first, then worst cases, then the rest by severity.")
+    d.download_button("Red-flag report (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_red_flags.xlsx",
+                      icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     k = st.columns(4)
     for col, sev in zip(k, ("High", "Medium", "Low")):
         col.metric(f"{SEV[sev]} {sev}", sum(1 for x in shown if x["severity"] == sev), border=True)
     k[3].metric("Withheld drafts", sum(1 for x in findings if x["status"] != "verified"), border=True,
                 help="Drafts the Red Team, the Guardrails or the Judge kept out of the results.")
-    for sev in ("High", "Medium", "Low"):
-        group = [x for x in shown if x["severity"] == sev]
+    groups = [("By money at stake", stake.ranked(shown, px))] if by_money else \
+        [(f"{SEV[sev]} {sev} severity", [x for x in shown if x["severity"] == sev]) for sev in ("High", "Medium", "Low")]
+    for label, group in groups:
         if not group:
             continue
-        st.markdown(f"<div class='dra-section' style='margin-top:0.8rem'>{SEV[sev]} {sev} severity · {len(group)}</div>",
-                    unsafe_allow_html=True)
+        st.markdown(f"<div class='dra-section' style='margin-top:0.8rem'>{label} · {len(group)}</div>", unsafe_allow_html=True)
         for fd in group:
+            sk = stakes.get(fd["finding_id"])
             lc = (fd.get("metric") or {}).get("engine") == "LangChain agent"
-            with st.expander(f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])}" + (" · LangChain agent" if lc else "")):
+            with st.expander((f"{SEV[fd['severity']]} " if by_money else "") + f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])}"
+                             + (f" · {CUR} {sk['amount_m']:,.1f}m {sk['kind']}" if sk else "") + (" · LangChain agent" if lc else "")):
+                if sk:
+                    st.caption(f"Money at stake: {CUR} {sk['amount_m']:,.2f}m ({sk['kind']}): {sk['method']}.")
                 if lc:
                     st.caption("Found by a LangChain tool-calling agent, which chose these tools itself: "
                                + ", ".join(fd["metric"].get("tool_calls") or []))
@@ -717,8 +730,11 @@ def page_seller() -> None:
     k[1].metric("Still open", sum(1 for x in qs if x["status"] in ("open", "reopened")), border=True)
     k[2].metric("Closed by the Red Team", sum(1 for x in qs if x["status"] == "closed"), border=True)
     if qs:
-        st.markdown("<div class='dra-section'>Q&A tracker</div><div class='dra-note'>Raised by the agents from gaps and "
-                    "discrepancies. Export it from the table's menu.</div>", unsafe_allow_html=True)
+        h, d = st.columns([3, 1.2], vertical_alignment="bottom")
+        h.markdown("<div class='dra-section'>Q&A tracker</div><div class='dra-note'>Raised by the agents from gaps and "
+                   "discrepancies. The Excel tracker also has the red flags and the contradicted claims.</div>", unsafe_allow_html=True)
+        d.download_button("Request list (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_diligence_tracker.xlsx",
+                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
         st.dataframe(pd.DataFrame([{"Priority": x["priority"], "Category": x["category"], "Question": x["question"],
                                     "Status": x["status"], "Seller answer": x["answer"] or ""} for x in qs]),
                      hide_index=True, width="stretch", height=320)
@@ -825,7 +841,12 @@ def page_memo() -> None:
     _deal_header('Investment committee memo', 'Drafted by the Deal Lead from verified findings only. Every claim cites the data room.')
     approval_box()
     if memo:
-        st.download_button("Download memo (.md)", memo["markdown"], file_name=f"{DEAL}_IC_memo.md", icon=":material/download:")
+        a, b, c, _ = st.columns([1.2, 1.4, 1, 1.4])
+        a.download_button("Memo (Word)", exports.memo_docx(DEAL), file_name=f"{DEAL}_IC_memo.docx", icon=":material/description:",
+                          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", type="primary", width="stretch")
+        b.download_button("Diligence tracker (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_diligence_tracker.xlsx",
+                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+        c.download_button("Markdown", memo["markdown"], file_name=f"{DEAL}_IC_memo.md", icon=":material/download:", width="stretch")
         with st.container(border=True):
             st.markdown(memo["markdown"])
     else:
@@ -962,7 +983,40 @@ def page_ask() -> None:
 def page_impact() -> None:
     _deal_header("Impact and accuracy", "What the review is worth, how accurate the team is on deals it has never seen, "
                  "and what practitioners say about it.")
-    t1, t2, t3 = st.tabs(["Time and cost saved", "Accuracy on unseen deals", "Practitioner feedback"])
+    t1, t4, t2, t3 = st.tabs(["Time and cost saved", "Cost and speed of the run", "Accuracy on unseen deals", "Practitioner feedback"])
+    with t4:
+        from app import usage
+
+        runs = [e for e in mem.episodes(DEAL) if e["kind"] in ("review", "ask") and e.get("finished_at")]
+        if not runs:
+            st.info("Run the full review on the Deal summary page first.")
+        else:
+            st.caption(f"Model: **{model_label() or 'off (fixed checks only, no model cost)'}**. Simple steps (search-query "
+                       "rewording, question routing, document classification) go to a cheaper model; reading, judging and "
+                       "writing stay on the main model. Prices: Anthropic's public list, checked 18 Dec 2026.")
+            rows = []
+            for e in reversed(runs[-15:]):
+                u = usage.summary(DEAL, e["run_id"])["total"]
+                from datetime import datetime as _dt
+                t = [x if isinstance(x, _dt) else _dt.fromisoformat(str(x)) for x in (e["started_at"], e["finished_at"])]
+                rows.append({"When (UTC)": str(e["started_at"])[:16].replace("T", " "), "Task": e["kind"],
+                             "Goal": (e["goal"] or "")[:70], "Seconds": round((t[1] - t[0]).total_seconds(), 1),
+                             "Model calls": u["calls"], "Tokens in": u["input_tokens"], "Tokens out": u["output_tokens"],
+                             "Cost (USD)": round(u["cost_usd"], 3)})
+            last = next((r for r in rows if r["Task"] == "review"), None)
+            if last:
+                k = st.columns(3)
+                k[0].metric("Latest full review took", f"{last['Seconds']:.0f} s", border=True)
+                k[1].metric("Model calls", last["Model calls"], border=True)
+                k[2].metric("Model cost", f"USD {last['Cost (USD)']:,.2f}", border=True)
+            with _section("Recent runs"):
+                st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            by = usage.summary(DEAL)["by_model"]
+            if by:
+                with _section("By model (all runs on this deal)"):
+                    st.dataframe(pd.DataFrame([{"Model": b["model"], "Used for": {"light": "simple steps", "agent": "LangChain agent"}.get(b["tier"], "reading, judging, writing"),
+                                                "Calls": b["calls"], "Tokens in": b["input_tokens"], "Tokens out": b["output_tokens"],
+                                                "Cost (USD)": round(b["cost_usd"], 3)} for b in by]), hide_index=True, width="stretch")
     with t1:
         A = value.assumptions()
         ov = st.session_state.setdefault("value_overrides", {})
@@ -1071,6 +1125,60 @@ def page_impact() -> None:
                    "Download them and commit interviews to data/feedback/interviews.yaml to keep them.")
 
 
+@st.dialog("Delete this deal")
+def _delete_dialog() -> None:
+    st.markdown(f"This permanently removes **{D['name']}**: the uploaded files, its search index, every finding, the memo, "
+                "the Q&A tracker, the audit trail, both graphs (in Neo4j too) and the saved run state. It can't be undone.")
+    typed = st.text_input(f"Type the deal name ({D['name']}) to confirm")
+    if st.button("Delete permanently", type="primary", disabled=typed.strip() != D["name"], icon=":material/delete_forever:"):
+        rec = workspace.delete_deal(DEAL)
+        with st.spinner("Opening the sample deal…"):
+            workspace.activate(next(d["deal_id"] for d in workspace.list_deals() if d["sample"]))
+        st.session_state["deleted_msg"] = f"Deleted {D['name']} ({sum(rec['rows'].values())} records)."
+        st.rerun()
+
+
+def page_privacy() -> None:
+    _deal_header("Data and privacy", "Where this deal's documents are kept, who can see them, what leaves the server, "
+                 "and how to delete them.")
+    from app.config import get_settings
+
+    s = get_settings()
+    if msg := st.session_state.pop("deleted_msg", None):
+        st.success(msg, icon=":material/check:")
+    lsm = bool(os.environ.get("LANGSMITH_API_KEY") or os.environ.get("LANGCHAIN_API_KEY"))
+    with _section("What leaves the server right now"):
+        st.dataframe(pd.DataFrame([
+            {"Service": "Anthropic Claude API", "Status": "on" if s.llm_provider == "anthropic" else "off",
+             "Receives": "Passages, table rows and questions the agents are working on"},
+            {"Service": "Neo4j Aura", "Status": "on" if get_graph().status()["backend"] == "neo4j" else "off",
+             "Receives": "Knowledge and context graphs (companies, people, contracts, clauses, findings)"},
+            {"Service": "LangSmith", "Status": "on" if lsm else "off",
+             "Receives": "Full run traces, including document text. Turn off for real deals."},
+            {"Service": "Hugging Face", "Status": "download only", "Receives": "Nothing (the embedding model is downloaded once)"},
+        ]), hide_index=True, width="stretch")
+        st.caption("Anthropic's API data page says retained data \"is never used for model training without your express "
+                   "permission\", and that prompts and outputs are not kept by default except for models that require 30-day "
+                   "retention. [Source](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), checked 18 Dec 2026.")
+    a, b = st.columns(2)
+    with a, _section("Where it is kept"):
+        st.markdown("- Its own workspace on this server: the files, a separate search index and the deal map.\n"
+                    "- Findings, memo, Q&A, audit trail and usage in the deal memory, keyed by deal.\n"
+                    "- The hosted demo's disk is temporary: a restart clears uploaded deals.")
+    with b, _section("Who can see what"):
+        st.markdown(f"- You are viewing as **{ROLE_LABELS[role]}**. The deal team cannot open restricted documents "
+                    "(customer pricing, payroll, executive pay); every agent tool enforces it.\n"
+                    "- :orange[Not built yet:] sign-in. Anyone with the app link can open any deal and switch roles.")
+    with _section("Delete this deal", "Removes everything derived from this deal. Sample deals that ship with the app can't be deleted."):
+        sample = next((d["sample"] for d in workspace.list_deals() if d["deal_id"] == DEAL), True)
+        if st.button("Delete this deal…", icon=":material/delete:", disabled=sample,
+                     help="Sample deals can't be deleted." if sample else None):
+            _delete_dialog()
+    st.caption("Not yet in place, and needed before live client data: sign-in and per-user permissions, hosting in the "
+               "client's region, client-held encryption keys, zero data retention with Anthropic, and a log of who viewed what. "
+               "The one-page version is docs/CONFIDENTIALITY.md in the repository.")
+
+
 # ------------------------------------------------------------------ navigation
 def _version() -> str:
     import subprocess
@@ -1092,6 +1200,7 @@ PAGES = {
     "rules": st.Page(page_rules, title=f"{D['pack_names'].get('jurisdiction') or 'Country'} rules", icon=":material/gavel:", url_path="rules"),
     "dataroom": st.Page(page_dataroom, title="Documents and clauses", icon=":material/folder_open:", url_path="data-room"),
     "seller": st.Page(page_seller, title="Seller Q&A", icon=":material/question_answer:", url_path="seller-qa"),
+    "privacy": st.Page(page_privacy, title="Data and privacy", icon=":material/shield_lock:", url_path="privacy"),
     "upload": st.Page(page_upload, title="Upload a data room", icon=":material/upload_file:", url_path="upload"),
     "interactions": st.Page(page_interactions, title="Agent interactions", icon=":material/hub:", url_path="interactions"),
     "graphs": st.Page(page_graphs, title="Knowledge and context graphs", icon=":material/share:", url_path="graphs"),
@@ -1102,7 +1211,7 @@ nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"]],
     "Ask": [PAGES["ask"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
-    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"]],
+    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"]],
     "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
 }, expanded=True)
 with st.sidebar:

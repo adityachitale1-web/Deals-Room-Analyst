@@ -50,7 +50,7 @@ def route(question: str) -> str:
     if llm_available():
         out = ask_json("You route questions for a PE deal team. 'recall' = asks what someone said in a past meeting or "
                        "what the team already concluded; 'team' = needs analysis of the data room.",
-                       json.dumps({"question": question}) + '\nReturn {"route": "recall"|"team"}')
+                       json.dumps({"question": question}) + '\nReturn {"route": "recall"|"team"}', tier="light")
         if out and out.get("route") in ("recall", "team"):
             return out["route"]
     return "team"

@@ -122,7 +122,15 @@ def investigate(owner: str, owner_name: str, focus: str, question: str, schema: 
     out = agent.invoke({"messages": [{"role": "user", "content": f"Task: {question}"}]},
                        {"recursion_limit": 16, "run_name": f"LangChain agent: {owner_name}",
                         "tags": ["langchain-agent", owner]})
+    from app import usage
     from app.llm import _parse_json
+
+    for m in out["messages"]:  # meter the agent's model calls like every other call
+        um = getattr(m, "usage_metadata", None)
+        if um:
+            meta = getattr(m, "response_metadata", None) or {}
+            usage.record(meta.get("model_name") or meta.get("model") or "claude-opus-5-5", "agent",
+                         {"input_tokens": um.get("input_tokens", 0), "output_tokens": um.get("output_tokens", 0)}, 0.0)
 
     try:
         data = _parse_json(_text(out["messages"][-1])) or {}

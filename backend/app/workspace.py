@@ -200,3 +200,42 @@ def save_overrides(overrides: dict) -> dict:
     build_vdr(force=True)
     reload()
     return deal_map()
+
+
+def delete_deal(deal_id: str) -> dict:
+    """Delete an uploaded deal and everything derived from it: the uploaded files, the search index, the deal
+    memory (findings, memo, Q&A, audit trail, usage, verdicts), both graphs (locally and in Neo4j) and the saved
+    LangGraph run state. Sample deals that ship with the app cannot be deleted. A one-line record of the
+    deletion (deal id, time, row counts, no content) is kept in work_dir/deletions.log."""
+    import json
+    import shutil
+    from datetime import datetime, timezone
+
+    from app.graphdb.store import get_graph
+    from app.memory.store import get_memory
+
+    s = get_settings()
+    info = next((d for d in list_deals() if d["deal_id"] == deal_id), None)
+    if info is None:
+        raise KeyError(f"Unknown deal {deal_id}")
+    if info["sample"]:
+        raise PermissionError("Sample deals that ship with the app can't be deleted.")
+    get_graph().clear_deal(deal_id)
+    purged = get_memory().purge_deal(deal_id)
+    try:
+        from app.orchestration.team import TEAM_GRAPH
+
+        saver = TEAM_GRAPH.checkpointer
+        for rid in purged["run_ids"]:
+            saver.delete_thread(rid)
+    except Exception:  # noqa: BLE001  checkpoints are best effort; the deal's rows and files are already gone
+        pass
+    folder = s.work_dir / "deals" / deal_id
+    shutil.rmtree(folder, ignore_errors=True)
+    if s.deal_dir.resolve() == Path(info["path"]).resolve() or not folder.exists():
+        (s.work_dir / "active_deal.txt").unlink(missing_ok=True)
+    rec = {"deal_id": deal_id, "deleted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+           "rows": purged["rows"], "checkpoints": len(purged["run_ids"]), "files": not folder.exists()}
+    with open(s.work_dir / "deletions.log", "a") as fh:
+        fh.write(json.dumps(rec) + "\n")
+    return rec

@@ -81,6 +81,9 @@ CREATE TABLE IF NOT EXISTS finding_feedback (
 CREATE TABLE IF NOT EXISTS interviews (
   interview_id VARCHAR PRIMARY KEY, person VARCHAR, role VARCHAR, firm_type VARCHAR, held_on VARCHAR, quote VARCHAR,
   pain_points VARCHAR, what_changed VARCHAR, consent_to_quote BOOLEAN, created_at TIMESTAMP);
+CREATE TABLE IF NOT EXISTS llm_usage (
+  deal_id VARCHAR, run_id VARCHAR, model VARCHAR, tier VARCHAR, input_tokens BIGINT, output_tokens BIGINT,
+  cache_read_tokens BIGINT, cache_write_tokens BIGINT, seconds DOUBLE, cost_usd DOUBLE, created_at TIMESTAMP);
 CREATE TABLE IF NOT EXISTS events (
   deal_id VARCHAR, run_id VARCHAR, seq INTEGER, ts TIMESTAMP, type VARCHAR, agent VARCHAR, payload JSON);
 """
@@ -152,6 +155,30 @@ class DealMemory:
         """Clear the previous run's analysis but keep the deal timeline (meetings, Q&A)."""
         for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions", "approvals"):
             self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
+
+    # ---------- deleting a deal ----------
+    def purge_deal(self, deal_id: str) -> dict:
+        """Remove every row about a deal (findings, memo, timeline, audit trail, graphs, usage, feedback...).
+        Returns the run ids it held, so their LangGraph checkpoints can be deleted too, and row counts."""
+        runs = {r["run_id"] for t in ("episodes", "events", "findings") for r in
+                self._rows(f"SELECT DISTINCT run_id FROM {t} WHERE deal_id=?", [deal_id]) if r["run_id"]}
+        counts = {}
+        tables = [r["table_name"] for r in self._rows(
+            "SELECT table_name FROM information_schema.columns WHERE column_name='deal_id' GROUP BY table_name")]
+        for t in tables:
+            n = self._rows(f"SELECT COUNT(*) AS n FROM {t} WHERE deal_id=?", [deal_id])[0]["n"]
+            if n:
+                self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
+                counts[t] = n
+        return {"run_ids": sorted(runs), "rows": counts}
+
+    # ---------- model usage (cost and speed per review) ----------
+    def add_usage(self, deal_id, run_id, model, tier, inp, out, cache_read, cache_write, seconds, cost) -> None:
+        self._exec("INSERT INTO llm_usage VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                   [deal_id, run_id, model, tier, inp, out, cache_read, cache_write, seconds, cost, _now()])
+
+    def usage(self, deal_id: str) -> list[dict]:
+        return self._rows("SELECT * FROM llm_usage WHERE deal_id=? ORDER BY created_at", [deal_id])
 
     # ---------- practitioner feedback (kept across reviews) ----------
     def add_feedback(self, deal_id: str, finding: dict, verdict: str, comment: str, reviewer: str) -> None:
