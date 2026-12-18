@@ -6,6 +6,7 @@
 # Nothing here names a company, a file or a country. `{cur}` is the deal's currency.
 id: buyout
 name: Majority buyout
+summary: Control acquisition of a private company, usually with acquisition debt (LBO).
 memo_title: Investment committee memo
 question: Should the fund buy control of this company at the price the seller is asking?
 price_basis: enterprise value at a multiple of adjusted EBITDA
@@ -86,3 +87,9 @@ missed_angles:
   - [C-CONC, C-TOP-RENEW, "Concentration is high, but nobody checked whether the top 10 customers are actually under contract. Check their contract end dates."]
   - [L-COC, C-COC-EXPOSURE, "Legal found change-of-control clauses. How much revenue do they put at risk? Query the knowledge graph for the customers behind them."]
 
+
+# What a buyout specialist looks at beyond the fixed checks (used as context by every buyout-type pack).
+kpis: [revenue growth and mix, adjusted EBITDA and margin, cash conversion (EBITDA to operating cash flow), capex as % of revenue,
+       net working capital as % of revenue, net debt and leverage (net debt / EBITDA), customer concentration]
+red_flags: [add-backs without evidence, revenue recognised before delivery, rising debtor days, capex cut before the sale,
+            undisclosed related-party dealings, change-of-control clauses in key contracts, key-person dependence]

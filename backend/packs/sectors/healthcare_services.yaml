@@ -1,0 +1,18 @@
+# Sector pack: healthcare services (clinics, care homes, labs, dental, veterinary, outsourced care).
+id: healthcare_services
+name: Healthcare services
+summary: Clinics, care homes, labs and outsourced care, where regulation, staffing and payer mix drive value.
+checks: []
+request_list:
+  - ["Regulatory licences, inspection reports and ratings for every site", "Legal", [permit]]
+  - ["Payer mix: government, insurers and self-pay revenue by site", "Commercial", [customer_list]]
+  - ["Clinical incident, complaints and malpractice claims log", "Legal", [litigation_summary]]
+  - ["Clinician roster, vacancy and agency staff cost", "HR", [employee_roster]]
+kpis: [revenue per site and per clinician, occupancy or utilisation, payer mix and reimbursement rates,
+       agency staff cost as % of payroll, regulatory ratings by site, like-for-like site growth]
+red_flags: [sites with poor inspection ratings, reimbursement rate cuts, high agency staff use, clinician key-person risk,
+            unresolved malpractice claims]
+focus_areas:
+  - [legal, "Check that every site holds current licences and summarise inspection ratings and enforcement actions", "A failed inspection can close a site, and its revenue, overnight."]
+  - [commercial, "Break revenue down by payer and test exposure to government or insurer reimbursement changes", "Payers, not patients, set most prices in healthcare."]
+  - [financial, "Measure agency and locum staff cost and its trend", "Staff shortages push costs up faster than prices can follow."]

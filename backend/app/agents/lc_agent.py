@@ -87,6 +87,12 @@ def _tools(evidence: list[dict], calls: list[str]):
     return [query_data_room, search_documents, read_spreadsheet]
 
 
+def _context() -> str:
+    from app.agents.reader import _context_line
+
+    return _context_line()
+
+
 def _text(msg) -> str:
     c = getattr(msg, "content", "")
     if isinstance(c, list):
@@ -110,6 +116,7 @@ def investigate(owner: str, owner_name: str, focus: str, question: str, schema: 
         '{"title": "...", "claim": "one or two sentences", "so_what": "why a buyer should care", '
         '"severity": "High|Medium|Low", "kind": "risk|strength|observation", "answered": true|false}. '
         "Set answered false if the data room does not answer it.\n"
+        + _context() +
         f"Data room schema:\n{schema}")
     agent = create_agent(chat_model(), _tools(evidence, calls), system_prompt=system, name=f"{owner}_langchain_agent")
     out = agent.invoke({"messages": [{"role": "user", "content": f"Task: {question}"}]},

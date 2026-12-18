@@ -80,7 +80,18 @@ def _polish(owner: str, findings: list[dict]) -> None:
             mem.update_finding(item["id"], so_what=item["so_what"])
 
 
-def _adhoc(owner: str, question: str) -> dict:
+def _focus_gap(question: str) -> dict:
+    """A pack focus area that no agent could investigate (no model key): an open diligence item for the seller."""
+    why = next((f[2] for f in deal().get("focus_areas") or [] if f[1] == question and len(f) > 2), "")
+    return {"title": f"Open diligence item: {question[:110]}", "kind": "gap", "severity": "Low",
+            "claim": "This is a standard diligence area for this kind of deal that the fixed checks do not test. "
+                     "No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed "
+                     "for the team and the seller.",
+            "so_what": why or "Cover it before signing.", "metric": {"engine": "focus area"},
+            "evidence": [{"type": "gap", "note": "Focus area from the deal-type, sector or country pack", "detail": question}]}
+
+
+def _adhoc(owner: str, question: str, focus: bool = False) -> dict:
     """Open question: LLM-written SQL (validated, read-only, permission-checked), else hybrid search, else a gap."""
     b = belt()
     from app.agents import lc_agent
@@ -96,6 +107,8 @@ def _adhoc(owner: str, question: str) -> dict:
             emit("langchain_agent", owner, detail=f"LangChain agent answered with {len(got['metric']['tool_calls'])} tool calls: "
                                                   + ", ".join(got["metric"]["tool_calls"]))
             return got
+    if focus and not llm_available():
+        return _focus_gap(question)
     if llm_available():
         system = sop(owner) + (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
                   "SELECT over this data room schema that answers the task. Prefer the std_* views (standard fields mapped "
@@ -202,7 +215,7 @@ def run_specialist(deal_id: str, run_id: str, owner: str, item_ids: list[str], r
         try:
             with ToolBelt(deal_id, run_id, owner, tuid, **kw):
                 try:
-                    draft = check.run() if check else _adhoc(owner, w["title"])
+                    draft = check.run() if check else _adhoc(owner, w["title"], focus=w.get("source") == "plan")
                 except PermissionError as e:   # permission boundary enforced at retrieval time
                     emit("permission_denied", owner, item_id=w["item_id"], detail=str(e))
                     draft = {"title": f"Restricted for this role: {w['title']}", "kind": "gap", "severity": "Low",

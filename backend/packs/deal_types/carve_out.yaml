@@ -1,0 +1,29 @@
+# Deal-type pack: carve-out. The fund buys a division or subsidiary out of a larger group.
+id: carve_out
+extends: buyout
+name: Carve-out (corporate divestiture)
+summary: Buying a division or subsidiary out of a larger group, which must be separated and stood up on its own.
+memo_title: Investment committee memo (carve-out)
+question: Can the business stand alone, at what true standalone cost, and is it worth the price after separation costs?
+price_basis: enterprise value at a multiple of standalone adjusted EBITDA (after replacing group services)
+
+request_list:
+  - ["Carve-out (standalone) financial statements with allocation basis", "Financials", [standalone_financials]]
+  - ["Transition services agreement (TSA) and service schedules", "Legal", [tsa]]
+  - ["Separation plan and one-off separation cost estimate", "Corporate", [separation_plan]]
+  - ["Intra-group contracts, shared customers and shared suppliers", "Legal", [contracts_register]]
+  - ["IP and IT asset split (licences, systems, data)", "Legal", [ip_schedule]]
+
+kpis: [standalone EBITDA vs reported divisional EBITDA, group cost allocations, stranded and dis-synergy costs,
+       TSA cost and term, one-off separation costs, shared-customer revenue]
+red_flags: [allocations that understate true standalone costs, TSA term too short to rebuild functions,
+            key customers contracted with the parent not the division, shared IP or systems the parent keeps,
+            pension or employee transfers not agreed]
+
+focus_areas:
+  - [financial, "Rebuild standalone EBITDA: replace every group allocation (IT, HR, finance, insurance, treasury, rent) with the real cost of running it alone", "Divisional accounts usually understate standalone costs, which inflates the price."]
+  - [financial, "Estimate one-off separation costs and the cost of services the parent provides under the TSA", "Separation costs are cash the buyer pays on top of the price."]
+  - [legal, "Check the transition services agreement: which services, for how long, at what price, and exit options", "A short or narrow TSA leaves the business without critical services after closing."]
+  - [legal, "Find customer and supplier contracts held by the parent or other group companies that must be assigned or novated", "Contracts that stay with the parent are revenue the buyer does not get."]
+  - [legal, "Map intellectual property, systems and data the division uses but the parent owns", "Shared IP needs a licence or a transfer, or the business cannot operate."]
+  - [commercial, "Identify revenue from customers shared with the parent and whether they will keep buying from a standalone business", "Customers that buy a bundle from the group may leave after separation."]

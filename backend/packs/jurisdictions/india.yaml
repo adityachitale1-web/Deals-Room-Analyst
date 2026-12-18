@@ -1,0 +1,29 @@
+# India rule pack. Rates checked on 18 Dec 2026 against the public sources below.
+# A demo, not tax advice: confirm with Indian advisers before use.
+id: india
+name: India
+currency: INR
+checked_on: "2026-12-18"
+
+corporate_tax:
+  id: IN-CIT
+  title: Corporate income tax, concessional regime for domestic companies (section 115BAA)
+  main_rate_pct: 25.17
+  note: "22% base rate plus a 10% surcharge and 4% health and education cess, about 25.17% in all, for domestic companies that opt in and give up most exemptions. Companies on the standard regime pay about 26% to 29.12% depending on turnover and income."
+  sources:
+    - https://taxsummaries.pwc.com/india/corporate/taxes-on-corporate-income
+    - https://incometaxindia.gov.in/Charts%20%20Tables/Tax-rates-for-last-10-years/Companies.html
+
+checks: [F-TAX-RATE]
+
+request_list:
+  - ["Income tax returns, assessments and pending tax demands", "Tax", [tax_paper]]
+  - ["GST returns and reconciliations", "Tax", [tax_paper]]
+  - ["Provident fund and gratuity filings and actuarial valuation", "HR", [gratuity_schedule]]
+  - ["FEMA and RBI filings for foreign investment", "Legal", [licence]]
+
+kpis: [effective tax rate and regime chosen, pending tax demands, GST input credit reconciliation, gratuity liability]
+red_flags: [large pending income tax or GST demands, unreconciled GST credits, unfunded gratuity, FEMA pricing or reporting breaches]
+focus_areas:
+  - [financial, "List pending income tax and GST demands and how they are provided for", "Tax disputes in India are common and slow; they sit as debt-like items."]
+  - [legal, "Check FEMA pricing guidelines and RBI reporting for a foreign buyer", "Foreign investment must meet pricing rules and sector caps."]

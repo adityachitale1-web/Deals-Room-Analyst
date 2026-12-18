@@ -1,0 +1,25 @@
+# Deal-type pack: take-private (public-to-private). The fund buys a listed company and delists it.
+id: take_private
+extends: buyout
+name: Take-private (public to private)
+summary: Acquiring a listed company, usually by tender offer or scheme, and delisting it.
+memo_title: Investment committee memo (take-private)
+question: Is the offer price, including the premium to the undisturbed share price, justified by what the diligence found?
+price_basis: offer price per share and implied enterprise value; premium to the undisturbed share price
+
+request_list:
+  - ["Annual reports and interim results for three years", "Financials", [public_filing]]
+  - ["Analyst consensus and share price history", "Commercial", [market_benchmarks]]
+  - ["Shareholder register and irrevocable undertakings", "Corporate", [group_structure]]
+  - ["Board recommendation and independent adviser opinion", "Corporate", [board_minutes]]
+
+kpis: [offer premium to undisturbed price, implied EV/EBITDA vs listed peers, consensus vs management forecast,
+       free float and largest holders, public debt and change-of-control puts]
+red_flags: [management forecast well above analyst consensus, bonds or loans with change-of-control puts,
+            shareholders likely to block the scheme, disclosure gaps between public filings and the data room]
+
+focus_areas:
+  - [financial, "Reconcile the data-room figures with the published annual and interim reports", "Differences between what the company told the market and what it tells the buyer are a red flag."]
+  - [financial, "Check bonds and loans for change-of-control repayment or put clauses", "Debt that must be repaid on a takeover changes the funding needed."]
+  - [commercial, "Compare management's forecast with analyst consensus and the company's own guidance", "Paying a premium on a forecast the market does not believe is the main risk."]
+  - [legal, "Check the shareholder base, irrevocable undertakings and approval thresholds", "Without enough support the deal cannot complete."]

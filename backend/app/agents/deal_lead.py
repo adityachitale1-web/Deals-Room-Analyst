@@ -88,6 +88,9 @@ def decompose(question: str) -> dict:
     return {"check_ids": picked[:10], "adhoc": adhoc, "rationale": rationale}
 
 
+MAX_FOCUS = 10
+
+
 def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str | None = None) -> dict:
     """Returns {"assignments": {owner: [item ids]}, "reused": [finding ids]}."""
     mem = get_memory()
@@ -105,6 +108,15 @@ def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str 
             w = mem.add_work_item(deal_id, run_id, c.owner, c.title, c.id, "plan", 1)
             task_node(deal_id, w)
             assignments[c.owner].append(w["item_id"])
+        # Structure-, sector- and country-specific diligence from the packs (carve-out separation costs, payer mix,
+        # zakat, ...): open tasks no fixed check covers. With a Claude key a LangChain agent investigates each one;
+        # without, the specialist searches the room and logs a document lead or a "Not found in VDR" question.
+        from app.rules import deal as _deal
+        for owner, task, *_why in (_deal().get("focus_areas") or [])[:MAX_FOCUS]:
+            if owner in OWNERS:
+                w = mem.add_work_item(deal_id, run_id, owner, task, None, "plan", 1)
+                task_node(deal_id, w)
+                assignments[owner].append(w["item_id"])
         if llm_available():  # open reading pass last, so it knows what the checklist already found
             for o in OWNERS:
                 w = mem.add_work_item(deal_id, run_id, o, reader.TITLE.format(domain=reader.DOMAIN[o]), reader.CHECK_ID, "plan", 1)
@@ -112,7 +124,9 @@ def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str 
                 assignments[o].append(w["item_id"])
         from app.rules import deal
         d = deal()
+        nf = min(len(d.get("focus_areas") or []), MAX_FOCUS)
         rationale = (f"{d['pack_names']['deal_type']} playbook ({len(opening_plan())} checks"
+                     + (f", {nf} focus areas for this structure, sector and country" if nf else "")
                      + (f", including {d['pack_names']['jurisdiction']} rules" if d["jurisdiction"] != "generic" else "")
                      + (f" and {d['pack_names']['sector']} metrics" if d['pack_names'].get('sector') else "")
                      + "): test earnings quality, contract risk and the commercial story in parallel, then challenge "

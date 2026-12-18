@@ -1,0 +1,37 @@
+# Saudi Arabia rule pack. Rates checked on 18 Dec 2026 against the public sources below.
+# A demo, not tax advice: confirm with KSA advisers before use.
+id: saudi_arabia
+name: Saudi Arabia
+currency: SAR
+checked_on: "2026-12-18"
+
+corporate_tax:
+  id: KSA-CIT
+  title: Corporate income tax on the non-Saudi, non-GCC share of profits
+  main_rate_pct: 20
+  note: "Income tax at 20% applies to the share of profits owned by non-Saudi, non-GCC shareholders. The Saudi and GCC share pays zakat at 2.5% of the zakat base (broadly net worth) instead. A mixed-ownership company pays both, so the right charge depends on the cap table."
+  sources:
+    - https://taxsummaries.pwc.com/saudi-arabia/corporate/taxes-on-corporate-income
+
+zakat:
+  id: KSA-ZAKAT
+  title: Zakat on the Saudi and GCC share
+  rate_pct: 2.5
+  base: "Zakat base, broadly the entity's net worth computed under the zakat rules"
+  sources:
+    - https://taxsummaries.pwc.com/saudi-arabia/corporate/taxes-on-corporate-income
+
+checks: [F-TAX-RATE]
+
+request_list:
+  - ["Zakat and income tax returns and ZATCA assessments for three years", "Tax", [tax_paper]]
+  - ["Shareholding by nationality (Saudi/GCC vs foreign)", "Corporate", [group_structure]]
+  - ["Nitaqat (Saudisation) certificate and band", "HR", [headcount_summary]]
+  - ["Commercial registration and MISA investment licence", "Legal", [licence]]
+
+kpis: [zakat and income tax split by shareholder, Nitaqat band, open ZATCA assessments]
+red_flags: [open ZATCA zakat assessments, a fall in Nitaqat band after the deal, a foreign buyer changing the zakat/tax mix]
+focus_areas:
+  - [financial, "Recompute the tax and zakat charge for the post-deal shareholding", "A foreign buyer turns zakat on that share into 20% income tax, which changes cash flows."]
+  - [financial, "List open ZATCA assessments and appeals", "Unresolved zakat assessments are common and can be large; they are debt-like items."]
+  - [legal, "Check the Nitaqat band and whether the deal changes Saudisation compliance", "A lower band restricts visas and government services."]

@@ -30,6 +30,24 @@ It runs two ways on the same Python engine: a **React dashboard** served by Fast
   A new country or deal type is a new pack. A check whose data is not in the room says "Not found in VDR" and
   becomes a question for the seller instead of a guess.
 
+## Deal types, sectors and countries covered
+
+Pick these on the upload form. Each is a YAML pack in `backend/packs/`; adding one is a new file, not new code.
+
+| Kind | Packs |
+|---|---|
+| Deal type | Majority buyout, Carve-out, Take-private, Secondary buyout, Add-on (bolt-on), Management buyout, Distressed or turnaround, Growth equity |
+| Sector | Software (SaaS), Healthcare services, Industrials and manufacturing, Consumer and retail, Business services, Logistics and transport (or General) |
+| Country rules | UAE, United Kingdom, United States, Saudi Arabia, India (or no country rules) |
+
+Every buyout-type pack extends the core buyout playbook (`extends: buyout`) and adds its own request-list items,
+memo question and price basis, and **focus areas**: structure, sector and country diligence tasks (for example
+standalone costs and the TSA in a carve-out, payer mix in healthcare, zakat in Saudi Arabia). The Deal Lead adds the
+focus areas to every full review. With a Claude key a LangChain agent investigates each one; without one, each
+becomes an open diligence item for the team and the seller. The packs' **KPIs** and **red flags** go into the
+specialists' instructions. Tax rates carry their public sources and the date they were checked; they are a
+demo, not tax advice.
+
 ## Sample deals
 
 | Deal | Type | Country | Sector | Room | Eval |

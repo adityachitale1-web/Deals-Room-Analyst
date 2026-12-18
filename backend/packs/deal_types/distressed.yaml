@@ -1,0 +1,25 @@
+# Deal-type pack: distressed or special-situations buyout.
+id: distressed
+extends: buyout
+name: Distressed or turnaround buyout
+summary: Buying a business under financial stress, often through a restructuring or insolvency process.
+memo_title: Investment committee memo (distressed buyout)
+question: How much cash does the business need to survive, what does the turnaround need, and is the downside protected?
+price_basis: value of the business after restructuring, net of the new money it needs; recovery for creditors
+
+request_list:
+  - ["13-week cash flow forecast", "Financials", [business_plan]]
+  - ["Lender correspondence, waivers and standstill agreements", "Legal", [restructuring]]
+  - ["Covenant compliance certificates", "Financials", [covenant_compliance]]
+  - ["Creditor list, overdue payables and tax arrears", "Financials", [general_ledger]]
+
+kpis: [cash runway and minimum liquidity, covenant headroom, overdue payables and tax arrears, cash burn by month,
+       cost of the turnaround plan]
+red_flags: [covenant breaches or waivers, stretched supplier payments, unpaid tax or social charges,
+            customers or suppliers demanding cash up front, auditor going-concern warning]
+
+focus_areas:
+  - [financial, "Build the cash runway from the latest cash balance, monthly burn and committed payments", "In a distressed deal running out of cash comes before any valuation question."]
+  - [financial, "Check covenant compliance, waivers and what happens if lenders accelerate", "A breach lets lenders take control before the buyer can fix the business."]
+  - [legal, "List claims, overdue taxes, disputes and creditor actions that could survive the purchase", "Liabilities that transfer with the business erode the recovery."]
+  - [commercial, "Find customers and suppliers who have changed terms because of the company's difficulties", "Lost trust shows up first as tighter payment terms and lost orders."]

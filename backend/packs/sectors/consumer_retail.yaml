@@ -1,0 +1,18 @@
+# Sector pack: consumer and retail (stores, brands, e-commerce, restaurants).
+id: consumer_retail
+name: Consumer and retail
+summary: Store chains, consumer brands, e-commerce and restaurants, where like-for-like sales and leases drive value.
+checks: []
+request_list:
+  - ["Sales by store or channel, with like-for-like growth", "Commercial", [customer_list]]
+  - ["Store lease schedule (rent, expiry, break options)", "Legal", [lease]]
+  - ["Inventory ageing and markdown history", "Financials", [general_ledger]]
+  - ["Marketing spend and customer acquisition cost by channel", "Commercial", [market_benchmarks]]
+kpis: [like-for-like sales growth, sales per square metre, gross margin after markdowns, inventory days and ageing,
+       rent as % of sales, online share and customer acquisition cost, store four-wall EBITDA]
+red_flags: [growth only from new stores, rising markdowns, ageing inventory, leases expiring soon or above-market rent,
+            dependence on one marketplace or retailer]
+focus_areas:
+  - [commercial, "Separate like-for-like growth from growth from new stores or channels", "New openings can hide a declining core estate."]
+  - [financial, "Review inventory ageing, provisions and markdowns", "Old stock is often over-valued until a new owner clears it."]
+  - [legal, "Map store lease expiries, break options and rent reviews over the next five years", "Leases are the largest fixed cost and a common source of surprises."]

@@ -91,6 +91,17 @@ def _render(p: dict) -> str:
     return "\n".join(lines)
 
 
+def _context_line() -> str:
+    """Deal-type, sector and country context from the packs: what to measure and what trouble looks like."""
+    d = deal()
+    parts = []
+    if d.get("kpis"):
+        parts.append("Metrics that matter for this kind of deal: " + "; ".join(d["kpis"][:14]) + ".")
+    if d.get("red_flags"):
+        parts.append("Typical red flags to watch for: " + "; ".join(d["red_flags"][:14]) + ".")
+    return (" ".join(parts) + "\n") if parts else ""
+
+
 def _system(owner: str, known: list[str]) -> str:
     d = deal()
     return sop(owner) + (
@@ -99,6 +110,7 @@ def _system(owner: str, known: list[str]) -> str:
         "excerpt and report MATERIAL issues a buyer must know: risks that could change price, structure or the decision, "
         "and important strengths. Ignore boilerplate. The checklist already covers these topics, so do not repeat them: "
         + json.dumps(known[:40]) + ".\n"
+        + _context_line() +
         "Rules: every finding needs at least one quote copied EXACTLY from the excerpt (verbatim, 10 to 60 words) with "
         "the block id it came from. Use only numbers that appear in your quotes and do no arithmetic. If nothing is "
         "material, return an empty list. severity is High, Medium or Low; kind is risk, strength or observation.\n"

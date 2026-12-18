@@ -1,0 +1,23 @@
+# Deal-type pack: management buyout (MBO) backed by a fund.
+id: management_buyout
+extends: buyout
+name: Management buyout (MBO)
+summary: The existing management team buys the business with a fund's backing.
+memo_title: Investment committee memo (management buyout)
+question: Can we rely on numbers prepared by the managers who are also buyers, and is the team strong enough to lead alone?
+price_basis: enterprise value at a multiple of adjusted EBITDA; management rollover and sweet equity terms
+
+request_list:
+  - ["Management's business plan and the assumptions behind it", "Financials", [business_plan]]
+  - ["Proposed management incentive plan (sweet equity, ratchets, leaver terms)", "HR", [mip]]
+  - ["Management references and background checks", "HR", [employment_agreement]]
+
+kpis: [management's forecast vs history, management rollover and personal investment, incentive dilution,
+       depth of the team below the founders]
+red_flags: [forecast prepared by the buyers themselves, conflicts between management and the selling owner,
+            information only management holds, thin second-line management]
+
+focus_areas:
+  - [financial, "Test management's business plan against three years of actual results", "Managers buying the business have a reason to set a beatable price and an easy plan."]
+  - [commercial, "Assess the team below the top managers: who runs sales, operations and finance day to day", "A buyout loads more debt on the same people; gaps hurt faster."]
+  - [legal, "Review the proposed incentive plan, leaver terms and any conflicts with the selling shareholders", "Poorly drawn incentives cause disputes and misaligned decisions."]

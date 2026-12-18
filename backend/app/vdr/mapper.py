@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 # "file name + title + first page" in lower case.
 DOC_TYPES: list[tuple[str, str, str, str]] = [
     # (type, category, label, pattern)
+    ("tsa", "Legal", "Transition services agreement", r"transition(al)? services? agreement|\btsa\b"),
     ("employment_agreement", "HR", "Executive employment agreement", r"employment agreement|executive service agreement|employment contract"),
     ("spa", "Legal", "Transaction agreement (SPA or investment agreement)", r"share purchase agreement|\bspa[_ v\d.-]|sale and purchase agreement|stock purchase agreement|investment agreement|share subscription agreement|subscription and shareholders"),
     ("nda", "Legal", "Non-disclosure agreement", r"non-disclosure|\bnda\b|confidentiality agreement"),
@@ -62,6 +63,18 @@ DOC_TYPES: list[tuple[str, str, str, str]] = [
     ("litigation_summary", "Legal", "Litigation and claims summary", r"litigation|claims summary|disputes"),
     ("insurance", "Legal", "Insurance policy or schedule", r"insurance|policy schedule"),
     ("gratuity_schedule", "HR", "End-of-service or pension schedule", r"gratuity|end[- ]of[- ]service|pension scheme|actuarial"),
+    # Buyout structures (carve-outs, take-privates, secondaries, MBOs, distressed) and sector documents.
+    ("standalone_financials", "Financials", "Carve-out or standalone financials", r"carve[- ]out financials|standalone (cost|financials|p&l|accounts)|stranded cost|allocation of group costs"),
+    ("separation_plan", "Corporate", "Separation or integration plan", r"separation plan|separation costs?|integration plan|day[- ]one readiness|synerg"),
+    ("ip_schedule", "Legal", "IP and IT asset schedule", r"intellectual property|\bip schedule|patent|trademark|software licen[cs]e schedule|it systems"),
+    ("vdd_report", "Financials", "Vendor due diligence report", r"vendor due diligence|\bvdd\b|financial due diligence report|due diligence report"),
+    ("mip", "HR", "Management incentive plan", r"management (incentive|equity) plan|\bmip\b|sweet equity|share option plan|\besop\b|ratchet"),
+    ("covenant_compliance", "Financials", "Covenant compliance certificate", r"compliance certificate|covenant (test|compliance|headroom)"),
+    ("restructuring", "Legal", "Restructuring or creditor document", r"restructuring|standstill|forbearance|waiver letter|creditor|insolvency|administration order"),
+    ("public_filing", "Corporate", "Public filing or offer document", r"10-k|10-q|annual report|interim results|offer document|scheme document|rule 2\.7|prospectus|takeover"),
+    ("business_plan", "Financials", "Business plan, budget or cash forecast", r"business plan|budget|13[- ]week|cash flow forecast|financial model|\blbo model"),
+    ("environmental", "Legal", "Environmental, health and safety report", r"environmental|phase (i|1|ii|2) (esa|report)|\behs\b|health and safety"),
+    ("permit", "Legal", "Regulatory permit, accreditation or inspection rating", r"permit|accreditation|cqc|inspection rating|iso 9001|certification|registration certificate"),
     ("group_structure", "Corporate", "Group structure", r"group structure|legal structure|structure chart|org(anisation|anization)? chart|ownership structure|cap(italisation|italization)? table"),
 ]
 TYPE_LABEL = {t: label for t, _, label, _ in reversed(DOC_TYPES)}

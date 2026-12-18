@@ -1,0 +1,17 @@
+# Sector pack: business services (outsourcing, facilities, consulting, staffing, testing and inspection).
+id: business_services
+name: Business services
+summary: Outsourcing, facilities, consulting, staffing and testing firms, where contracts, people and margins drive value.
+checks: []
+request_list:
+  - ["Contract schedule with term, renewal date and margin by contract", "Legal", [contracts_register]]
+  - ["Bid pipeline and win rate", "Commercial", [pipeline]]
+  - ["Staff utilisation, attrition and subcontractor use", "HR", [employee_roster]]
+kpis: [contract renewal rate, revenue under contract and visibility, contract margin by customer, staff utilisation,
+       employee attrition, subcontractor cost share, debtor days]
+red_flags: [loss-making legacy contracts, large contracts up for re-tender, attrition above peers,
+            misclassified contractors or worker-status exposure, slow-paying public sector customers]
+focus_areas:
+  - [commercial, "List contracts that renew or go to tender in the next 24 months and the revenue they carry", "In services, a lost re-tender can remove a large share of revenue at once."]
+  - [financial, "Measure margin by contract and identify loss-making ones", "Averages hide contracts that lose money on every hour worked."]
+  - [legal, "Check subcontractor and contractor arrangements for employment-status risk", "Reclassification creates back taxes and benefits claims."]

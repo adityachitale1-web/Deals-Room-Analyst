@@ -58,3 +58,41 @@ def test_upload_with_neutral_names_and_a_csv_is_mapped():
     out = eval(r.stdout.strip().splitlines()[-1])
     assert out["unclassified"] == [] and out["missing"] == []
     assert out["customers"] == "clients.xlsx" and out["rev"].startswith("sales_2025")
+
+
+CARVE_OUT = r'''
+import io, json, sys, zipfile
+from pathlib import Path
+sys.path.insert(0, ".")
+from app import workspace
+from app.memory.store import get_memory
+from app.orchestration.runner import start_run
+from app.rules import deal
+src = Path("../data/dataroom")
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as z:
+    for p in sorted(x for x in src.rglob("*") if x.is_file()):
+        z.write(p, str(p.relative_to(src)))
+r = workspace.create_deal({"name": "Project Frost", "target": "Najm Cold Chain Group", "deal_type": "carve_out",
+                           "jurisdiction": "uae", "sector": "logistics", "currency": "AED", "as_of": "2026-03-31"},
+                          [("room.zip", buf.getvalue())])
+d = deal()
+run = start_run(r["deal_id"], background=False)
+mem = get_memory()
+items = [w["title"] for w in mem.work_items(r["deal_id"])]
+plan = next(e for e in run.events if e["type"] == "plan")
+qs = [q["question"] for q in mem.questions(r["deal_id"])]
+fs = [f["title"] for f in mem.findings(r["deal_id"])]
+print(json.dumps({"type": d["pack_names"]["deal_type"], "sector": d["pack_names"]["sector"], "rationale": plan["rationale"],
+                  "focus": sum(1 for t in items if any(t == f[1] for f in d["focus_areas"])), "n_focus": len(d["focus_areas"]),
+                  "tsa": any("ransition services" in x for x in qs + fs), "memo": bool(mem.memo(r["deal_id"]))}))
+'''
+
+
+def test_carve_out_of_a_logistics_business_adds_structure_and_sector_work():
+    r = _run(["-c", CARVE_OUT], tempfile.mkdtemp())
+    assert r.returncode == 0, r.stderr[-3000:]
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["type"].startswith("Carve-out") and out["sector"] == "Logistics and transport"
+    assert out["focus"] == out["n_focus"] >= 8 and "focus areas" in out["rationale"]
+    assert out["tsa"] and out["memo"]          # the missing transition services agreement is raised

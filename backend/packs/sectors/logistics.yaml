@@ -1,0 +1,16 @@
+# Sector pack: logistics and transport (warehousing, cold chain, freight, last mile).
+id: logistics
+name: Logistics and transport
+summary: Warehousing, cold chain, freight and delivery, where fleet, sites and fuel costs drive value.
+checks: []
+request_list:
+  - ["Fleet register (owned and leased) with age and lease terms", "Legal", [supplier_contract]]
+  - ["Warehouse capacity, utilisation and lease terms by site", "Legal", [lease]]
+  - ["Fuel cost and pass-through clauses in customer contracts", "Legal", [customer_contract]]
+kpis: [revenue per vehicle and per pallet position, warehouse utilisation, fleet age and replacement capex,
+       fuel cost share and pass-through, on-time delivery rate, driver turnover]
+red_flags: [ageing fleet needing replacement, no fuel pass-through, warehouse leases expiring, driver shortages,
+            customer contracts with penalty clauses for missed service levels]
+focus_areas:
+  - [financial, "Estimate fleet replacement capex from vehicle ages and compare it with historical capex", "An old fleet is deferred capex the buyer will have to fund."]
+  - [commercial, "Check fuel and energy pass-through and service-level penalty clauses in the top customer contracts", "Fuel swings and penalties move margins quickly in logistics."]

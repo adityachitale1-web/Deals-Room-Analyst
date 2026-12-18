@@ -63,3 +63,69 @@ Emiratisation:
 End-of-service gratuity:
   aliases: [gratuity, end of service, end-of-service]
   definition: A lump sum UAE employers owe staff when they leave, based on salary and years of service. Unfunded gratuity is a debt-like item.
+LBO:
+  aliases: [lbo, leveraged buyout, buyout]
+  definition: A leveraged buyout, where a fund buys control of a company and pays for a large part with debt secured on the company itself.
+Carve-out:
+  aliases: [carve-out, carve out, carveout, divestiture, spin-off]
+  definition: Buying a division or subsidiary out of a larger group. The business has to be separated and set up to run on its own.
+Transition services agreement:
+  aliases: [tsa, transition services agreement, transitional services]
+  definition: A contract under which the seller keeps providing services such as IT, payroll or finance to a carved-out business for a period after closing, while it builds its own.
+Stranded costs:
+  aliases: [stranded costs, stranded cost, dis-synergies, dissynergies]
+  definition: Costs a seller keeps after selling a division, or extra costs a carved-out business takes on to replace group services. They make standalone EBITDA lower than the divisional figure.
+Take-private:
+  aliases: [take-private, take private, public to private, p2p]
+  definition: Buying a listed company and delisting it, usually by a tender offer or a court-approved scheme of arrangement.
+Offer premium:
+  aliases: [offer premium, takeover premium, control premium, undisturbed share price]
+  definition: How much the offer price per share exceeds the share price before news of the deal (the undisturbed price).
+Secondary buyout:
+  aliases: [secondary buyout, sbo, sponsor to sponsor, sponsor-to-sponsor]
+  definition: A buyout where one private equity fund sells a company to another.
+Add-on acquisition:
+  aliases: [add-on, add on, bolt-on, bolt on, buy and build, buy-and-build, platform]
+  definition: A smaller acquisition made by a portfolio company (the platform) to grow it, often at a lower multiple than the platform was bought at.
+Management buyout:
+  aliases: [management buyout, mbo, management buy-in, mbi]
+  definition: The existing managers buy the business, usually with a private equity fund providing most of the money. In a buy-in (MBI) an outside team does it.
+Distressed buyout:
+  aliases: [distressed, distressed buyout, turnaround, special situations]
+  definition: Buying a business in financial trouble, often through a restructuring or insolvency process, at a low price but with high risk and urgent cash needs.
+Vendor due diligence:
+  aliases: [vendor due diligence, vdd, vdd report]
+  definition: Due diligence reports the seller commissions and shares with bidders. Useful, but written for the seller, so buyers test the key numbers themselves.
+Locked box:
+  aliases: [locked box, locked-box, leakage]
+  definition: A pricing mechanism where the price is fixed on a past balance sheet date and the seller promises no value leaves the business (leakage) until closing.
+Completion accounts:
+  aliases: [completion accounts, closing accounts, price adjustment]
+  definition: A pricing mechanism where the final price is adjusted after closing for actual net debt and working capital on the completion date.
+Warranty and indemnity insurance:
+  aliases: [w&i, w&i insurance, warranty and indemnity, rwi, representations and warranties insurance]
+  definition: Insurance that pays the buyer if the seller's warranties in the purchase agreement turn out to be untrue, so the seller can walk away with less retained liability.
+Earn-out:
+  aliases: [earn-out, earnout, earn out, contingent consideration, deferred consideration]
+  definition: Part of the price paid later only if the business hits agreed targets. It bridges a gap between what the seller asks and what the buyer will pay up front.
+Management incentive plan:
+  aliases: [management incentive plan, mip, sweet equity, ratchet, management equity]
+  definition: Shares or options that give managers a larger share of the gain if the fund's investment does well, to align them with the new owner.
+Rollover:
+  aliases: [rollover, roll-over, reinvestment]
+  definition: Sellers or managers reinvesting part of their sale proceeds in the new ownership structure instead of taking it all in cash.
+Leverage:
+  aliases: [leverage, gearing, net debt to ebitda, debt multiple]
+  definition: How much debt the business carries, usually shown as net debt divided by EBITDA. Higher leverage raises returns but also the risk of default.
+Covenant:
+  aliases: [covenant, covenants, covenant headroom, financial covenant]
+  definition: A promise in a loan agreement, often a maximum leverage or minimum interest cover. Breaching it lets lenders demand repayment or take control.
+Maintenance capex:
+  aliases: [maintenance capex, sustaining capex, growth capex]
+  definition: The investment needed just to keep existing assets running, as opposed to growth capex. If it is cut before a sale, EBITDA and cash look better than they really are.
+Like-for-like sales:
+  aliases: [like-for-like, like for like, lfl, same-store sales, same store sales]
+  definition: Sales growth from stores or units open in both periods, which strips out growth from new openings.
+Zakat:
+  aliases: [zakat]
+  definition: In Saudi Arabia, a 2.5% levy on the zakat base of companies owned by Saudi and GCC shareholders, paid instead of income tax on that share.

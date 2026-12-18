@@ -1,0 +1,23 @@
+# Deal-type pack: add-on (bolt-on) acquisition by an existing portfolio company.
+id: add_on
+extends: buyout
+name: Add-on acquisition (bolt-on)
+summary: A portfolio company buying a smaller business to combine with it.
+memo_title: Investment committee memo (add-on)
+question: Does this target fit the platform, and are the synergies the price relies on real and achievable?
+price_basis: enterprise value at a multiple of EBITDA, with and without synergies
+
+request_list:
+  - ["Synergy case with owners and timing", "Financials", [business_plan]]
+  - ["Overlapping customers and suppliers with the platform", "Commercial", [customer_list]]
+  - ["Integration plan", "Corporate", [separation_plan]]
+
+kpis: [price paid with and without synergies, cost and revenue synergies by type, one-off integration costs,
+       customer overlap with the platform, systems compatibility]
+red_flags: [price that only works with revenue synergies, high customer overlap (revenue double counted),
+            key people with no retention plan, incompatible systems]
+
+focus_areas:
+  - [financial, "Split the synergy case into cost and revenue synergies, with one-off costs and timing", "Revenue synergies are rarely delivered; a price that needs them is at risk."]
+  - [commercial, "Find customers the target shares with the platform and the revenue at risk from overlap", "Shared customers often consolidate spend instead of buying more."]
+  - [legal, "Check change-of-control and assignment clauses that the combination could trigger", "An add-on is still a change of control for the target's contracts."]

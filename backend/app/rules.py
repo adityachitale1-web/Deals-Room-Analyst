@@ -25,7 +25,11 @@ import yaml
 from app.config import get_settings
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
-LIST_KEYS = ("checks", "request_list", "missed_angles")
+LIST_KEYS = ("checks", "request_list", "missed_angles", "focus_areas", "kpis", "red_flags")
+# focus_areas: [owner, task, why]  structure-, sector- or country-specific diligence tasks the Deal Lead adds to every
+#              full review as open work items (a LangChain agent investigates them when a Claude key is set)
+# kpis:        the metrics a specialist in this sector or structure should look at
+# red_flags:   short patterns of trouble the agents should watch for when they read documents
 
 
 def available_packs() -> dict[str, list[dict]]:
@@ -36,15 +40,28 @@ def available_packs() -> dict[str, list[dict]]:
         for p in sorted((PACKS / kind).glob("*.yaml")):
             d = yaml.safe_load(p.read_text()) or {}
             out[kind].append({"id": d.get("id", p.stem), "name": d.get("name", p.stem),
-                              "summary": d.get("question") or d.get("summary") or ""})
+                              "summary": d.get("summary") or d.get("question") or ""})
     return out
 
 
 def _pack(kind: str, pid: str | None) -> dict:
+    """Load a pack. A pack with `extends: <id>` inherits that pack's lists, facts and claims and adds its own."""
     if not pid:
         return {}
     p = PACKS / kind / f"{pid}.yaml"
-    return yaml.safe_load(p.read_text()) or {} if p.exists() else {}
+    if not p.exists():
+        return {}
+    d = yaml.safe_load(p.read_text()) or {}
+    parent = _pack(kind, d.get("extends")) if d.get("extends") and d.get("extends") != pid else {}
+    if not parent:
+        return d
+    out = {**parent, **{k: v for k, v in d.items() if k not in LIST_KEYS + ("fact_keys", "claims")}}
+    for k in LIST_KEYS:
+        out[k] = list(parent.get(k) or []) + list(d.get(k) or [])
+    out["fact_keys"] = {**(parent.get("fact_keys") or {}), **(d.get("fact_keys") or {})}
+    out["claims"] = {c: list((parent.get("claims") or {}).get(c) or []) + list((d.get("claims") or {}).get(c) or [])
+                     for c in ("numeric", "qualitative")}
+    return out
 
 
 def _sub(obj, cur: str):

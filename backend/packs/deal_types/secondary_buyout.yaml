@@ -1,0 +1,25 @@
+# Deal-type pack: secondary buyout. One private equity fund sells to another.
+id: secondary_buyout
+extends: buyout
+name: Secondary buyout (sponsor to sponsor)
+summary: Buying a company from another private equity owner.
+memo_title: Investment committee memo (secondary buyout)
+question: What value is left for a second private equity owner, and has the seller dressed the business up for sale?
+price_basis: enterprise value at a multiple of adjusted EBITDA; check against the seller's entry price and exit timetable
+
+request_list:
+  - ["Vendor due diligence reports (financial, tax, commercial, legal)", "Financials", [vdd_report]]
+  - ["Existing management incentive plan and leaver provisions", "HR", [mip]]
+  - ["Existing debt documents and covenant compliance certificates", "Legal", [debt_agreement, covenant_compliance]]
+  - ["Business plan used for the previous acquisition", "Financials", [business_plan]]
+
+kpis: [EBITDA growth under the current owner (organic vs acquired), add-backs that grew over the hold, capex and
+       working capital trends in the last 24 months, management rollover and incentive terms]
+red_flags: [vendor due diligence relied on without testing, cost cuts or capex delays just before the sale,
+            add-backs that grow every year, management selling most of their stake, covenant headroom shrinking]
+
+focus_areas:
+  - [financial, "Test the vendor due diligence numbers against the ledger rather than relying on them", "VDD is written for the seller; its adjustments favour a higher price."]
+  - [financial, "Compare capex, maintenance and working capital in the last 24 months with earlier years", "Sellers often hold back spending before an exit, which flatters EBITDA and cash."]
+  - [commercial, "Separate organic growth from growth bought through acquisitions during the current owner's hold", "Acquired growth is already in the price and may not repeat."]
+  - [legal, "Review the current management incentive plan and how much management will reinvest", "Managers who take most of their money out are less committed to the next plan."]

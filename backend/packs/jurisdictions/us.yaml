@@ -1,0 +1,27 @@
+# US rule pack. Rates checked on 18 Dec 2026 against the public sources below.
+# A demo, not tax advice: confirm with US advisers before use.
+id: us
+name: United States
+currency: USD
+checked_on: "2026-12-18"
+
+corporate_tax:
+  id: US-CIT
+  title: Federal corporate income tax
+  main_rate_pct: 21
+  note: "Flat federal rate. State corporate income taxes, generally 1% to 10%, come on top, so the combined rate is usually higher. A 15% corporate alternative minimum tax applies only to groups with average adjusted financial statement income above USD 1 billion."
+  sources:
+    - https://taxsummaries.pwc.com/United-States/Corporate/Taxes-on-corporate-income
+
+checks: [F-TAX-RATE]
+
+request_list:
+  - ["Federal and state income tax returns (Form 1120) for three years", "Tax", [tax_paper]]
+  - ["State nexus and sales tax analysis", "Tax", [tax_paper]]
+  - ["Employee benefit plans, 401(k) and any multi-employer pension plan", "HR", [gratuity_schedule]]
+
+kpis: [effective tax rate (federal plus state), states with sales-tax nexus, benefit plan liabilities]
+red_flags: [sales tax not collected in states where the company has nexus, misclassified contractors, multi-employer pension withdrawal liability]
+focus_areas:
+  - [financial, "Check sales and use tax exposure in states where the company sells but does not file", "Since 2018 states can tax remote sellers; unpaid sales tax becomes a debt-like item."]
+  - [legal, "Check for CFIUS or sector-specific approvals if the buyer has foreign investors", "Foreign investment reviews can delay or block a US deal."]
