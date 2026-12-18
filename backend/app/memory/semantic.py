@@ -53,7 +53,7 @@ def summary(deal_id: str) -> dict:
     from app.memory.store import get_memory
     from app.vdr import retrieval
 
-    out = {"facts": len(get_memory().facts(deal_id)), "glossary_terms": len(glossary())}
+    out = {"facts": len(get_memory().facts(deal_id)), "glossary_terms": len(glossary()), "vectors": retrieval.vector_kind()}
     try:
         out["index"] = retrieval.stats()
     except Exception:  # noqa: BLE001

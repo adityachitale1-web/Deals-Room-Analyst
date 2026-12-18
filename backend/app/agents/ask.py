@@ -125,7 +125,7 @@ def answer_from_memory(deal_id: str, question: str, role: str | None = None) -> 
         else:
             note = f"The {who.group(1).upper()} did not address this in the meetings on record; the closest statement is from someone else. "
             meetings = meetings[:1]
-    docs = retrieval.search(question, k=2, **({"role": role} if role else {}))
+    docs = retrieval.search(question, k=2, expand=True, **({"role": role} if role else {}))
     debates = mem.debates(deal_id)
     citations = [{"type": "meeting", "meeting_no": m["meeting_no"], "meeting_title": m["meeting_title"],
                   "speaker": m["speaker"], "quote": m["text"], "date": (m.get("meta") or {}).get("date")} for m in meetings]

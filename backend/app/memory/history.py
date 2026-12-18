@@ -8,7 +8,7 @@ import re
 from rank_bm25 import BM25Okapi
 
 from app.memory.store import get_memory
-from app.vdr.retrieval import tokenize
+from app.vdr.retrieval import expand_query, tokenize
 
 _STOP = {"the", "a", "an", "of", "in", "on", "to", "and", "or", "is", "was", "what", "did", "about", "say",
          "said", "for", "at", "by", "with", "it", "be", "are", "we", "our", "they", "their", "that", "this",
@@ -43,6 +43,8 @@ def search_deal_history(deal_id: str, query: str, k: int = 5, kinds: tuple[str, 
         context = prev["text"] if prev and prev.get("speaker") != e.get("speaker") else ""
         corpus.append(tokenize(f"{e.get('speaker') or ''} {e['text']} {context}"))
     q = [t for t in tokenize(query) if t not in _STOP] or tokenize(query)
-    scores = BM25Okapi(corpus).get_scores(q)
+    syn = [t for t in tokenize(expand_query(query)) if t not in _STOP and t not in q]   # paraphrases: synonyms at half weight
+    bm = BM25Okapi(corpus)
+    scores = bm.get_scores(q) + (0.5 * bm.get_scores(syn) if syn else 0)
     ranked = sorted(range(len(entries)), key=lambda i: scores[i], reverse=True)
     return [{**entries[i], "score": round(float(scores[i]), 3)} for i in ranked[:k] if scores[i] > 0]

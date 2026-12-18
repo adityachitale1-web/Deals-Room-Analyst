@@ -184,6 +184,29 @@ def _last_triage(deal_id: str) -> dict | None:
     return (t[-1].get("payload") or t[-1]) if t else None
 
 
+def _since_last_review(deal_id: str, verified: list[dict], score) -> list[str]:
+    """Episodic memory in the memo: what changed against the last completed review of this deal."""
+    prev = [e for e in mem_episodes(deal_id) if e["status"] == "complete" and (e.get("details") or {}).get("findings") is not None]
+    if not prev:
+        return []
+    p = prev[-1]
+    d = p["details"]
+    before = {f["title"] for f in d.get("findings", [])}
+    now = {f["title"] for f in verified}
+    new, gone = sorted(now - before), sorted(before - now)
+    when = str(p["started_at"])[:16].replace("T", " ")
+    out = [f"## Since the last review ({when} UTC)"]
+    if d.get("score") is not None and score is not None:
+        out.append(f"- Score {d['score']} then, {score} now ({score - d['score']:+d}).")
+    out.append(f"- {len(new)} new findings" + (": " + "; ".join(new[:6]) if new else "."))
+    out.append(f"- {len(gone)} findings no longer raised" + (": " + "; ".join(gone[:6]) if gone else "."))
+    return out + [""]
+
+
+def mem_episodes(deal_id: str) -> list[dict]:
+    return get_memory().episodes(deal_id, "review")
+
+
 def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     mem = get_memory()
     emit("agent_status", AGENT, status="working", detail="Merging findings into the IC memo")
@@ -285,6 +308,7 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
                                                               key=lambda q: SEV.get(q["priority"], 3))[:15], 1)], "",
         "## 10. Data room gaps", *([f"- Not found in VDR: {m}" for m in triage.get("missing", [])] or ["- None."]), "",
         "## Withheld by the guardrails", *([f"- ~~{f['title']}~~: {f['status_reason']}" for f in withheld] or ["- None."]), "",
+        *_since_last_review(deal_id, verified, score),
         "## Sources", *[f"[{i}] {c}" for i, c in enumerate(refs.items, 1)], "",
         "## How this memo was produced",
         f"Six agents worked the deal. The Data Room Librarian filed {triage.get('documents') or 0} documents and checked the "

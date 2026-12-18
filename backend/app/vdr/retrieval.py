@@ -17,6 +17,7 @@ import json
 import logging
 import re
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 from rank_bm25 import BM25Okapi
@@ -61,6 +62,50 @@ def _index():
     return blocks, bm25, vec
 
 
+_LOCAL: dict = {}
+LOCAL_MODEL_TIMEOUT_S = 45
+
+
+def _local_model():
+    """Load the local embedding model once (model2vec static embeddings, ~30 MB, downloaded on first use).
+    Returns None if it is switched off, not installed or cannot be downloaded; search then uses LSA."""
+    from app.config import get_settings
+
+    name = get_settings().embedding_model
+    if not name:
+        return None
+    if name not in _LOCAL:
+        import threading
+
+        box: dict = {}
+
+        def load():
+            try:
+                from model2vec import StaticModel
+
+                box["m"] = StaticModel.from_pretrained(name, force_download=False)
+            except Exception as e:  # noqa: BLE001
+                box["e"] = e
+
+        t = threading.Thread(target=load, daemon=True)
+        t.start()
+        t.join(LOCAL_MODEL_TIMEOUT_S)   # a blocked or slow download must never stall indexing
+        _LOCAL[name] = box.get("m")
+        if _LOCAL[name] is not None:
+            log.info("Local embedding model loaded: %s", name)
+        else:
+            log.warning("Local embedding model %s unavailable (%s); using LSA vectors", name,
+                        box.get("e") or f"no answer in {LOCAL_MODEL_TIMEOUT_S}s")
+    return _LOCAL[name]
+
+
+def vector_kind() -> str:
+    try:
+        return _index()[2].kind
+    except Exception:  # noqa: BLE001
+        return "none"
+
+
 class _Vectors:
     """Dense vectors: OpenAI embeddings if available, else LSA (works offline)."""
 
@@ -72,6 +117,15 @@ class _Vectors:
         if emb is not None:
             self.kind, self.m = "openai", self._norm(np.array(emb, dtype=np.float32))
             return
+        model = _local_model()
+        if model is not None:  # a small local embedding model: understands meaning, runs on CPU, no API key
+            try:
+                self.kind, self.model = "local", model
+                self.m = self._norm(np.asarray(model.encode(texts), dtype=np.float32))
+                return
+            except Exception as e:  # noqa: BLE001
+                log.warning("Local embeddings failed, using LSA: %s", e)
+                self.kind = "lsa"
         from sklearn.decomposition import TruncatedSVD
         from sklearn.feature_extraction.text import TfidfVectorizer
 
@@ -92,6 +146,8 @@ class _Vectors:
 
             e = embed([q])
             v = np.array(e[0], dtype=np.float32) if e else np.zeros(self.m.shape[1], dtype=np.float32)
+        elif self.kind == "local":
+            v = np.asarray(self.model.encode([q])[0], dtype=np.float32)
         else:
             v = self.svd.transform(self.tfidf.transform([q]))[0]
         n = np.linalg.norm(v)
@@ -105,13 +161,51 @@ def citation(b: dict, snippet: str | None = None) -> dict:
             "quote": (snippet or b["text"])[:500]}
 
 
+# ------------------------------------------------------------------ meaning, not just words
+_SYN_FILE = Path(__file__).resolve().parents[2] / "packs" / "synonyms.yaml"
+
+
+@lru_cache(maxsize=1)
+def _synonym_groups() -> list[list[str]]:
+    import yaml
+
+    groups = [[w.lower() for w in g] for g in (yaml.safe_load(_SYN_FILE.read_text()) or [])] if _SYN_FILE.exists() else []
+    try:  # the glossary's aliases are synonyms too ("debtor days" = "dso")
+        from app.memory.semantic import glossary
+
+        groups += [[a.lower() for a in e.get("aliases", [])] + [t.lower()] for t, e in glossary().items()]
+    except Exception:  # noqa: BLE001
+        pass
+    return groups
+
+
+def expand_query(query: str) -> str:
+    """Add the other words of every synonym group the question touches, so a paraphrase still finds the passage."""
+    q = query.lower()
+    extra: list[str] = []
+    for g in _synonym_groups():
+        if any(re.search(rf"(?<![a-z]){re.escape(w)}(?![a-z])", q) for w in g):
+            extra += [w for w in g if w not in q]
+    return query + (" " + " ".join(dict.fromkeys(extra)) if extra else "")
+
+
+# A passage with no shared keyword still counts if its meaning is this close (cosine), with real embeddings only.
+SEMANTIC_ONLY = {"openai": 0.4, "local": 0.55}
+
+
 def search(query: str, *, role: str = DEFAULT_ROLE, k: int = 5, folders: list[str] | None = None,
            kinds: list[str] | None = None, include_versions: bool = False, file: str | None = None,
-           min_score: float = 0.12, doc_types: list[str] | None = None) -> dict:
+           min_score: float = 0.12, doc_types: list[str] | None = None, expand: bool = False) -> dict:
+    if expand:
+        return _search_rewrites(query, role=role, k=k, folders=folders, kinds=kinds, include_versions=include_versions,
+                                file=file, min_score=min_score, doc_types=doc_types)
     blocks, bm25, vec = _index()
-    terms = [t for t in tokenize(query) if t not in QUERY_STOP] or tokenize(query)
-    kw = bm25.get_scores(terms)
-    dense = vec.query(query)
+    base = [t for t in tokenize(query) if t not in QUERY_STOP] or tokenize(query)
+    wide = expand_query(query)
+    syn = [t for t in tokenize(wide) if t not in QUERY_STOP and t not in base]
+    # Words the user typed count fully; synonyms count at half weight so they widen recall without taking over.
+    kw = bm25.get_scores(base) + (0.5 * bm25.get_scores(syn) if syn else 0)
+    dense = vec.query(wide)
 
     def ok(i: int) -> bool:
         b = blocks[i]
@@ -143,7 +237,7 @@ def search(query: str, *, role: str = DEFAULT_ROLE, k: int = 5, folders: list[st
     ranked = sorted(fused, key=fused.get, reverse=True)
     # A hit needs real keyword support, or (with proper embeddings) a strong semantic match.
     hits = [i for i in ranked if kw[i] >= 3.0 or (dense[i] >= min_score and
-                                                  (kw[i] > 0.5 or (vec.kind == "openai" and dense[i] >= 0.4)))][:k]
+                                                  (kw[i] > 0.5 or (vec.kind in ("openai", "local") and dense[i] >= SEMANTIC_ONLY[vec.kind])))][:k]
     restricted = sum(1 for i in range(len(blocks)) if not allowed(role, blocks[i]["access"]) and kw[i] >= 3.0)
     if not hits:
         searched = sorted({blocks[i]["folder"] for i in idx})
@@ -158,6 +252,40 @@ def search(query: str, *, role: str = DEFAULT_ROLE, k: int = 5, folders: list[st
         results.append({**citation(b), "score": round(fused[i], 4), "keyword": round(float(kw[i]), 2),
                         "semantic": round(float(dense[i]), 3), "version_note": warn})
     return {"found": True, "results": results, "restricted_matches": restricted, "vector_model": vec.kind}
+
+
+@lru_cache(maxsize=256)
+def _rewrites(query: str) -> tuple[str, ...]:
+    """Claude rewrites a question the way the documents would say it (e.g. "walk away if sold" ->
+    "terminate on change of control"). Retrieval itself stays in the agents' own index."""
+    from app.llm import ask_json, llm_available
+
+    if not llm_available() or len(query.split()) < 4:
+        return ()
+    out = ask_json("You help search a private equity data room (contracts, accounts, board papers, policies). Rewrite "
+                   "the question as up to 3 short search queries using the words such documents typically use "
+                   "(legal, accounting and deal terms). Do not answer it.",
+                   json.dumps({"question": query}) + '\nReturn {"queries": ["...", "..."]}')
+    qs = [str(q) for q in (out or {}).get("queries", []) if isinstance(q, str) and q.strip()][:3]
+    return tuple(qs)
+
+
+def _search_rewrites(query: str, **kw) -> dict:
+    """Search the question and Claude's rewrites of it, and merge the hits (reciprocal-rank fusion)."""
+    queries = [query, *_rewrites(query)]
+    outs = [search(q, **kw) for q in queries]
+    score: dict[str, float] = {}
+    keep: dict[str, dict] = {}
+    for out in outs:
+        for r, h in enumerate(out["results"]):
+            key = f"{h.get('file')}|{h.get('quote', '')[:80]}"
+            score[key] = score.get(key, 0) + 1 / (RRF_K + r)
+            keep.setdefault(key, h)
+    if not keep:
+        return {**outs[0], "rewrites": queries[1:]}
+    ranked = sorted(keep, key=score.get, reverse=True)[:kw.get("k", 5)]
+    return {"found": True, "results": [keep[x] for x in ranked], "restricted_matches": outs[0].get("restricted_matches", 0),
+            "vector_model": outs[0].get("vector_model"), "rewrites": queries[1:]}
 
 
 def document_blocks(doc_id: str) -> list[dict]:

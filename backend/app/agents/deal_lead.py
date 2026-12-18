@@ -133,6 +133,12 @@ def make_plan(deal_id: str, run_id: str, question: str | None = None, role: str 
                        "every number against what the seller has claimed."
                      + (" Each specialist then reads its documents for issues the checklist does not cover."
                         if llm_available() else " (Open reading pass off: no model key.)"))
+        prev = [e for e in mem.episodes(deal_id, "review") if e["status"] == "complete"]
+        if prev:  # episodic memory: the plan knows what the last review concluded
+            pd = prev[-1].get("details") or {}
+            sev = pd.get("severity") or {}
+            rationale += (f" Last review ({str(prev[-1]['started_at'])[:10]}) scored {pd.get('score')}/100 with "
+                          f"{sev.get('High', 0)} High findings; the memo will show what changed since then.")
     else:
         emit("agent_status", AGENT, status="working", detail="Breaking the question into sub-tasks")
         plan = decompose(question)

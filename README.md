@@ -180,6 +180,15 @@ deterministic. Without a Claude key, or if the agent fails, the specialist falls
 
 The Streamlit app shows all four under **How the agents worked > Agent memory**.
 
+## Meaning-based search (semantic language)
+
+Search is hybrid: BM25 keywords fused with dense vectors. On the hosted app the vectors come from a small local
+embedding model (model2vec `minishlab/potion-base-8M`, CPU only, downloaded from Hugging Face on first start; set
+`EMBEDDING_MODEL=""` to switch it off and use LSA). Every question is also widened with `packs/synonyms.yaml` and the
+glossary's aliases ("walk away if sold" also searches "change of control", "terminate"), and with a Claude key, Claude
+rewrites Ask questions and open tasks into data-room language before the agents search their own index. Meeting
+recall uses the same synonym expansion.
+
 ## Trust and guardrails
 
 Pinpoint citations (file, page or sheet and cell range, highlighted snippet) · explicit "not found in VDR" ·

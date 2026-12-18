@@ -47,3 +47,22 @@ def test_history_route_reads_past_episodes(team_run):
     assert ans["route"] == "history" and "full reviews" in ans["answer"]
     asks = mem.episodes("t", "ask")
     assert asks and all(e["status"] == "complete" for e in asks)
+
+
+def test_search_understands_paraphrases(team_run):
+    from app.vdr import retrieval
+
+    assert "change of control" in retrieval.expand_query("Which customers can walk away if the business is sold?")
+    r = retrieval.search("Which customers can walk away if the business is sold?", k=3)
+    assert r["found"] and any("change of control" in h["quote"].lower() for h in r["results"])
+    r = retrieval.search("Is the business borrowing money from shareholders?", k=2)
+    assert any("Shareholder_Loan" in h["file"] for h in r["results"])
+
+
+def test_memo_reports_changes_since_the_last_review(team_run):
+    from app.agents.memo import _since_last_review
+
+    run, mem = team_run
+    verified = [f for f in mem.findings("t") if f["status"] == "verified"]
+    lines = _since_last_review("t", verified[:-1], 40)
+    assert lines and lines[0].startswith("## Since the last review") and "findings no longer raised" in "\n".join(lines)

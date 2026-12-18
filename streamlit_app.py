@@ -108,6 +108,13 @@ def _boot() -> None:
     box.update(label="Ready", state="complete", expanded=False)
 
 
+def _search_label() -> str:
+    from app.vdr.retrieval import vector_kind
+
+    return {"local": "meaning + keywords (embeddings)", "openai": "meaning + keywords (OpenAI embeddings)"}.get(
+        vector_kind(), "keywords + synonyms")
+
+
 print("[boot] script start", flush=True)
 _boot()
 D = deal()
@@ -170,7 +177,7 @@ with st.sidebar:
     if st.button("Ask the Deal Lead", icon=":material/chat:", type="primary", width="stretch", key="ask_sidebar"):
         st.session_state["open_ask"] = True
     st.caption(f"Graphs: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local store'}** · "
-               f"Model: **{model_label() or 'off (rules only)'}**")
+               f"Model: **{model_label() or 'off (rules only)'}** · Search: **{_search_label()}**")
 
 
 # ------------------------------------------------------------------ shared state for every page
@@ -849,6 +856,12 @@ def page_memory() -> None:
         c[1].metric("Facts with sources", sem.get("facts", 0), border=True)
         c[2].metric("Knowledge graph", f"{kg.get('nodes', 0)} nodes", border=True)
         c[3].metric("Glossary terms", sem.get("glossary_terms", 0), border=True)
+        st.caption(f"**Search understands meaning:** "
+                   + ("a local embedding model (model2vec) matches passages by meaning, " if sem.get("vectors") == "local" else
+                      "LSA vectors (the embedding model was not available) plus ")
+                   + "a synonym list and the glossary widen every question, and with a Claude key Claude rewrites the "
+                     "question in data-room language before the agents search. Try asking \"Which customers can walk away "
+                     "if the business is sold?\" and it finds the change-of-control clauses.")
         st.caption("Agents retrieve from the index (keyword plus vector search), the fact store and the knowledge graph. "
                    "The rule packs hold the deal-type, country and sector rules. Ask \"What is NRR?\" to get the "
                    "glossary definition next to this deal's own figure.")

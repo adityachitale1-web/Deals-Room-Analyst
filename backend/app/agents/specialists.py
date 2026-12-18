@@ -136,7 +136,7 @@ def _adhoc(owner: str, question: str, focus: bool = False) -> dict:
                         "severity": s.get("severity") if s.get("severity") in ("High", "Medium", "Low") else "Medium",
                         "kind": s.get("kind") if s.get("kind") in ("risk", "strength", "observation") else "observation",
                         "metric": {"rows": len(e["rows"])}, "evidence": [e]}
-    res = b.search(question, k=3)
+    res = b.search(question, k=3, expand=True)
     terms = set(tokenize(question)) - GENERIC
     if res["found"] and terms:  # lexical sanity check: a hit must share a content word with the question
         res["results"] = [h for h in res["results"] if terms & set(tokenize(h["quote"] + " " + (h.get("section") or "")))]
