@@ -174,8 +174,6 @@ with st.sidebar:
         st.rerun()
     role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r],
                         help="The deal team cannot read clean-team documents (customer pricing, payroll, executive pay).")
-    if st.button("Ask the Deal Lead", icon=":material/chat:", type="primary", width="stretch", key="ask_sidebar"):
-        st.session_state["open_ask"] = True
     st.caption(f"Graphs: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local store'}** · "
                f"Model: **{model_label() or 'off (rules only)'}** · Search: **{_search_label()}**")
 
@@ -201,7 +199,7 @@ def _deal_header(title: str, blurb: str = "") -> None:
         if cur and not cur.done.is_set() and title != "Deal summary":
             st.caption(":blue[A full review is running. Results on this page update when it finishes (see Deal summary).]")
     with right:
-        if st.button("Ask the Deal Lead", icon=":material/chat:", key=f"ask_{title}", width="stretch"):
+        if title != "Ask the Analyst" and st.button("Ask the Analyst", icon=":material/chat:", key=f"ask_{title}", width="stretch"):
             ask_dialog()
     st.divider()
 
@@ -214,11 +212,30 @@ def _section(title: str, note: str = ""):
     return box
 
 
-@st.dialog("Ask the Deal Lead", width="large")
+ASK_EXAMPLES = ["Which customers can walk away on a change of control?", "How much of the adjusted EBITDA is supported?",
+                "What should we ask the seller first?", "What changed since the last review?", "What is NRR?"]
+
+
+def _ask_history(n: int) -> list[dict]:
+    return [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-n:]
+
+
+def _ask_and_show(q: str) -> None:
+    run = start_ask(DEAL, q, role=role)
+    with st.chat_message("user"):
+        st.markdown(q)
+    _watch(run, "The team is on it")
+    ans = next((e for e in reversed(run.events) if e.get("type") == "answer"), None)
+    with st.chat_message("assistant"):
+        st.markdown(ans["answer"] if ans else "The team could not answer this one. Try rephrasing it.")
+
+
+@st.dialog("Ask the Analyst", width="large")
 def ask_dialog() -> None:
+    """Quick-access pop-up from any page header; the full conversation lives on the Ask the Analyst page."""
     st.caption("Ask anything about the deal. The Deal Lead splits it into tasks for the specialists, "
                "the Red Team checks the answer, and every claim cites the data room.")
-    history = [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-6:]
+    history = _ask_history(6)
     if history:
         with st.container(height=320):
             for t in history:
@@ -228,16 +245,9 @@ def ask_dialog() -> None:
         q = st.text_area("Your question", height=90, label_visibility="collapsed",
                          placeholder="e.g. What are the main EBITDA adjustments and change-of-control risks?")
         go = st.form_submit_button("Ask", type="primary", icon=":material/send:")
-    st.caption("Examples: Which customers can walk away on a change of control? · How much of the adjusted EBITDA is supported? "
-               "· What should we ask the seller first?")
+    st.caption("Examples: " + " · ".join(ASK_EXAMPLES[:3]))
     if go and q.strip():
-        run = start_ask(DEAL, q.strip(), role=role)
-        _watch(run, "The team is on it")
-        ans = next((e for e in reversed(run.events) if e.get("type") == "answer"), None)
-        with st.chat_message("user"):
-            st.markdown(q.strip())
-        with st.chat_message("assistant"):
-            st.markdown(ans["answer"] if ans else "The team could not answer this one. Try rephrasing it.")
+        _ask_and_show(q.strip())
 
 
 # The stages of a full review, in order, with the agent event that marks each one done.
@@ -362,7 +372,7 @@ def page_home() -> None:
             st.markdown("1. Pick a deal in the sidebar, or add one under **Data room > Upload a data room**.\n"
                         "2. Press **Run full review** above.\n"
                         "3. Read the results under **Analysis**, see how the agents worked under **How the agents worked**, "
-                        "and use **Ask the Deal Lead** (top right of every page) for follow-up questions.")
+                        "and use **Ask the Analyst** (in the sidebar, or the button at the top right of every page) for follow-up questions.")
         return
     left, right = st.columns([1.5, 1])
     with left, _section("Top risks", "Verified by the Red Team, the Guardrails and the Judge."):
@@ -878,8 +888,34 @@ def page_memory() -> None:
                 st.markdown(p["steps"])
 
 
-if st.session_state.pop("open_ask", False):
-    ask_dialog()
+def page_ask() -> None:
+    _deal_header("Ask the Analyst", "Ask the analyst team anything about this deal. The Deal Lead splits your question into tasks "
+                 "for the specialists, the Red Team checks the answer, and every claim cites the data room. "
+                 "Follow-ups such as \"and why is that?\" keep the topic of your last question.")
+    main, side = st.columns([3, 1.1], gap="large")
+    with side:
+        with _section("Try asking"):
+            for k, ex in enumerate(ASK_EXAMPLES):
+                if st.button(ex, key=f"ex_{k}", width="stretch"):
+                    st.session_state["ask_pending"] = ex
+        with _section("Good to know"):
+            st.caption(f"Viewing as **{ROLE_LABELS[role]}**. Restricted documents are withheld for the deal team. "
+                       "Questions the data room can't answer are declined rather than guessed. "
+                       "Each answer is saved to the deal's memory and the audit trail.")
+    with main:
+        convo = st.container()
+        typed = st.chat_input("Ask about this deal…")  # stays under the conversation
+        q = (typed or st.session_state.pop("ask_pending", None) or "").strip()
+        with convo:
+            history = _ask_history(40)
+            if not history and not q:
+                st.info("No questions yet for this deal. Type one below or pick an example.", icon=":material/chat:")
+            for t in history:
+                with st.chat_message("user" if t["kind"] == "question" else "assistant"):
+                    st.markdown(t["text"])
+            if q:
+                _ask_and_show(q)
+
 
 # ------------------------------------------------------------------ navigation
 def _version() -> str:
@@ -893,6 +929,7 @@ def _version() -> str:
 
 
 PAGES = {
+    "ask": st.Page(page_ask, title="Ask the Analyst", icon=":material/forum:", url_path="ask"),
     "home": st.Page(page_home, title="Deal summary", icon=":material/dashboard:", default=True),
     "memo": st.Page(page_memo, title="IC memo", icon=":material/description:", url_path="memo"),
     "findings": st.Page(page_findings, title="Findings", icon=":material/fact_check:", url_path="findings"),
@@ -908,10 +945,11 @@ PAGES = {
 }
 nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"]],
+    "Ask": [PAGES["ask"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
     "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"]],
     "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
-})
+}, expanded=True)
 with st.sidebar:
     st.divider()
     st.caption(f"Version {_version()}")
