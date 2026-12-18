@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 
+from app.memory.procedural import sop
 from app.agents.context import emit, pace
 from app.agents.trace import agent_node, finding_node
 from app.agents.verify import _file_text, norm
@@ -96,7 +97,7 @@ def review(deal_id: str, run_id: str) -> dict:
         verdict, reason, sev = None, "", f["severity"]
         if use_llm:
             out = ask_json(
-                "You are the Judge on a private equity due-diligence team. Assume this finding is WRONG or OVERSTATED "
+                sop("judge") + "You are the Judge on a private equity due-diligence team. Assume this finding is WRONG or OVERSTATED "
                 "and try to prove it. Check: does each quote, in its surrounding source text, really say what the claim "
                 "says (watch for negations, conditions, carve-outs, wrong party, wrong period)? Do the figures in the "
                 "claim appear in the evidence? Is High severity justified for a buyer? You may uphold it, downgrade it, "

@@ -127,6 +127,17 @@ deal_lead_review → deal_lead_memo (IC memo, or the answer to a question)
   firewall blocks Bolt's port 7687), and in a local store otherwise (mirrored to DuckDB, so a
   deleted Aura instance can be rebuilt with `python -m app.graphdb.sync`).
 
+## The four kinds of agent memory
+
+| Memory | What it holds | Where it lives |
+|---|---|---|
+| Working (short-term) | The running task's scratchpad (goal, plan, latest note per agent) and the last 3 Ask exchanges, so follow-ups like "and why is that?" keep their topic | `app/memory/working.py`, the LangGraph run state |
+| Episodic | One dated record per review, question, seller round and upload, with its outcome; never cleared, so "What changed since the last review?" works | `episodes` table, `app/memory/episodic.py` |
+| Semantic | The document index (keyword plus vector search), the fact store, the knowledge graph, the rule packs and a glossary of deal terms ("What is NRR?") | `app/vdr/`, `facts`, Neo4j, `packs/`, `app/memory/semantic.py` |
+| Procedural | One skill-style operating procedure per agent (front matter plus steps), added to the agent's model instructions; each episode records the versions used | `backend/procedures/*.md`, `app/memory/procedural.py` |
+
+The Streamlit app shows all four under **How the agents worked > Agent memory**.
+
 ## Trust and guardrails
 
 Pinpoint citations (file, page or sheet and cell range, highlighted snippet) · explicit "not found in VDR" ·

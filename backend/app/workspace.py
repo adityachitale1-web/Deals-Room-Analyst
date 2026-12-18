@@ -165,6 +165,11 @@ def create_deal(profile: dict, files: list[tuple[str, bytes]], meetings: list[tu
     from app.memory.store import get_memory
 
     get_memory().reset_analysis(prof["deal_id"])
+    from app.memory import episodic
+
+    ep = episodic.start(prof["deal_id"], "upload", "upload", f"Load the data room for {name}")
+    episodic.finish(ep, "complete", f"Data room uploaded: {len(saved)} files, {len(meetings or [])} meeting transcripts",
+                    {"files": len(saved), "meetings": len(meetings or [])}, ["librarian"])
     out = {"deal_id": prof["deal_id"], "files": saved, "path": str(root)}
     if activate_now:
         out |= activate(prof["deal_id"])

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 
+from app.memory.procedural import sop
 from app.agents.context import emit
 from app.agents.verify import ask_grounded
 from app.llm import ask_json, llm_available
@@ -33,8 +34,15 @@ SELLER_ASK = re.compile(r"\b(ask the seller|questions? for the seller|request fr
 
 
 def route(question: str) -> str:
+    from app.memory.episodic import HISTORY
+    from app.memory.semantic import lookup
+
     if OUT_OF_SCOPE.search(question):
         return "out_of_scope"
+    if HISTORY.search(question):
+        return "history"
+    if lookup(question):
+        return "definition"
     if SELLER_ASK.search(question):
         return "seller_questions"
     if RECALL.search(question):
@@ -64,6 +72,27 @@ def answer_out_of_scope(deal_id: str, question: str) -> dict:
                   "I only answer from this deal's data room, the meeting transcripts and the team's verified findings. "
                   "I don't use the internet or outside knowledge, so nothing I say can come from an unchecked source. "
                   "Ask me about anything in the room, or add the question to the Q&A tracker for the seller.")
+
+
+def answer_history(deal_id: str, question: str) -> dict:
+    """Episodic memory: what the team did on this deal before, and what changed."""
+    from app.memory import episodic
+
+    return _reply(deal_id, question, "history", episodic.answer_history(deal_id),
+                  [{"type": "episode", "episode_id": e["episode_id"]} for e in get_memory().episodes(deal_id, "review")[-5:]])
+
+
+def answer_definition(deal_id: str, question: str) -> dict:
+    """Semantic memory: the glossary definition, then this deal's own figure from the data room."""
+    from app.agents.memo import _fact_lines
+    from app.memory.semantic import lookup
+
+    term, entry = lookup(question)
+    lines = [f"**{term}**: {entry['definition']}", "", "_From the team's glossary of deal terms._"]
+    facts = _fact_lines(deal_id, f"{term} " + " ".join(entry.get("aliases", [])))
+    if facts:
+        lines += ["", "**In this deal:**", *facts]
+    return _reply(deal_id, question, "definition", "\n".join(lines), [{"type": "glossary", "term": term}])
 
 
 def answer_seller_questions(deal_id: str, question: str) -> dict:
@@ -112,7 +141,7 @@ def answer_from_memory(deal_id: str, question: str, role: str | None = None) -> 
                 parts.append(f"The Red Team challenged this: {d['message']}")
                 break
     if llm_available() and (meetings or docs.get("found")):
-        text = ask_grounded("You are the Deal Lead. Answer in at most 5 plain-English sentences, citing "
+        text = ask_grounded(sop("ask") + "You are the Deal Lead. Answer in at most 5 plain-English sentences, citing "
                             "[Meeting N] or [file p.N] inline. If the Red Team challenged a statement, say so.",
                         json.dumps({"question": question, "context": citations, "challenges": parts}))
         if text:

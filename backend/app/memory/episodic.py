@@ -1,0 +1,84 @@
+"""Episodic memory: dated records of what the team did and how it turned out.
+
+Every review, question, seller round and upload is one episode with its goal,
+start and end time, status, a one-line summary and a snapshot of the outcome.
+Episodes are never cleared by a new run, so the team can say what changed since
+the last review.
+"""
+from __future__ import annotations
+
+import re
+
+from app.memory.procedural import used
+from app.memory.store import get_memory
+
+REVIEW_AGENTS = ["librarian", "deal_lead", "financial", "legal", "commercial", "red_team", "guardrails", "judge", "memo"]
+
+
+def start(deal_id: str, run_id: str, kind: str, goal: str) -> str:
+    return get_memory().add_episode(deal_id, run_id, kind, goal)
+
+
+def snapshot(deal_id: str) -> dict:
+    """The outcome of the deal's current analysis, small enough to keep forever."""
+    mem = get_memory()
+    fs = [f for f in mem.findings(deal_id) if f.get("status") not in ("rejected", "superseded")]
+    memo = mem.memo(deal_id) or {}
+    sev = {s: sum(1 for f in fs if f.get("severity") == s) for s in ("High", "Medium", "Low")}
+    return {"score": memo.get("score"), "recommendation": memo.get("recommendation"), "severity": sev,
+            "findings": [{"title": f["title"], "severity": f["severity"], "owner": f.get("owner")} for f in fs],
+            "discrepancies": len(mem.discrepancies(deal_id)),
+            "open_questions": sum(1 for q in mem.questions(deal_id) if q["status"] in ("open", "reopened"))}
+
+
+def finish_review(episode_id: str, deal_id: str, status: str, error: str | None = None) -> None:
+    snap = snapshot(deal_id) if status == "complete" else {}
+    if status == "complete":
+        s = snap["severity"]
+        summary = (f"Review complete: score {snap['score']}/100, {snap['recommendation']}; "
+                   f"{s['High']} High, {s['Medium']} Medium, {s['Low']} Low findings.")
+    else:
+        summary = f"Review failed: {error or 'unknown error'}"[:300]
+    get_memory().finish_episode(episode_id, status, summary, {**snap, "procedures": used(REVIEW_AGENTS)})
+
+
+def finish(episode_id: str, status: str, summary: str, details: dict | None = None, agents: list[str] | None = None) -> None:
+    get_memory().finish_episode(episode_id, status, summary[:500],
+                                {**(details or {}), "procedures": used(agents or [])})
+
+
+def compare_reviews(deal_id: str) -> dict | None:
+    """What changed between the last two completed reviews."""
+    done = [e for e in get_memory().episodes(deal_id, "review") if e["status"] == "complete"]
+    if len(done) < 2:
+        return None
+    a, b = done[-2]["details"] or {}, done[-1]["details"] or {}
+    ta = {f["title"]: f for f in a.get("findings", [])}
+    tb = {f["title"]: f for f in b.get("findings", [])}
+    return {"previous": done[-2], "latest": done[-1],
+            "score_change": (b.get("score") or 0) - (a.get("score") or 0) if a.get("score") is not None else None,
+            "new": [tb[t] for t in tb if t not in ta], "gone": [ta[t] for t in ta if t not in tb]}
+
+
+HISTORY = re.compile(r"\b(what changed|changed since|since (the )?(last|previous) (review|run)|last review|previous review|"
+                     r"past (runs|reviews)|earlier (runs|reviews)|history of (the )?(review|run)s?|how many (times|reviews|runs))\b", re.I)
+
+
+def answer_history(deal_id: str) -> str:
+    eps = get_memory().episodes(deal_id)
+    if not eps:
+        return "There is no record of earlier runs for this deal yet."
+    reviews = [e for e in eps if e["kind"] == "review"]
+    lines = [f"I have {len(eps)} recorded episodes for this deal, including {len(reviews)} full reviews.", ""]
+    for e in reviews[-5:]:
+        lines.append(f"- **{str(e['started_at'])[:16].replace('T', ' ')} UTC**: {e['summary'] or e['status']}")
+    cmp = compare_reviews(deal_id)
+    if cmp:
+        lines += ["", "**Since the previous review:**"]
+        if cmp["score_change"] is not None:
+            lines.append(f"- Score moved by {cmp['score_change']:+d} points.")
+        lines.append(f"- {len(cmp['new'])} new findings" + (": " + "; ".join(f["title"] for f in cmp["new"][:5]) if cmp["new"] else "."))
+        lines.append(f"- {len(cmp['gone'])} findings no longer raised" + (": " + "; ".join(f["title"] for f in cmp["gone"][:5]) if cmp["gone"] else "."))
+    elif len(reviews) < 2:
+        lines += ["", "Run the review again after new documents or seller answers arrive and I can tell you what changed."]
+    return "\n".join(lines)

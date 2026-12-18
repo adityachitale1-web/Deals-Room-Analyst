@@ -21,6 +21,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+from app.memory.procedural import sop
 from app.agents.context import emit
 from app.agents.playbook import OWNERS
 from app.agents.toolbelt import belt
@@ -92,7 +93,7 @@ def _render(p: dict) -> str:
 
 def _system(owner: str, known: list[str]) -> str:
     d = deal()
-    return (
+    return sop(owner) + (
         f"You are the {OWNERS[owner]} on a {d['pack_names']['deal_type'].lower()} due-diligence team "
         f"({d['pack_names'].get('jurisdiction') or 'no country rules'}; money in {d['currency']}). Read the document "
         "excerpt and report MATERIAL issues a buyer must know: risks that could change price, structure or the decision, "
@@ -172,7 +173,7 @@ def _merge(found: list[dict]) -> list[dict]:
 def _resolve(owner: str, f: dict) -> None:
     """Pieces disagreed on severity: one model call settles it from the combined quotes."""
     out = ask_json(
-        f"You are the {OWNERS[owner]}. Different parts of the data room were read separately and rated this issue "
+        sop(owner) + f"You are the {OWNERS[owner]}. Different parts of the data room were read separately and rated this issue "
         f"differently ({', '.join(sorted(f['severities']))}). Using only the quotes, decide the right severity.",
         json.dumps({"title": f["title"], "claim": f["claim"], "quotes": [e["quote"] for e in f["evidence"]]})
         + '\nReturn {"severity":"High|Medium|Low","why":"..."}')

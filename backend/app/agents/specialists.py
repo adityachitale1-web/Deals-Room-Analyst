@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 
+from app.memory.procedural import sop
 from app.agents import clauses, reader
 from app.agents.context import emit, pace
 from app.agents.playbook import BY_ID, CATEGORY, OWNERS
@@ -68,7 +69,7 @@ def _polish(owner: str, findings: list[dict]) -> None:
         return
     payload = [{"id": f["finding_id"], "title": f["title"], "claim": f["claim"], "so_what": f["so_what"]} for f in findings]
     out = ask_json(
-        f"You are the {OWNERS[owner]} on a private equity due-diligence team. For each finding, write a 'so_what' of "
+        sop(owner) + f"You are the {OWNERS[owner]} on a private equity due-diligence team. For each finding, write a 'so_what' of "
         "at most two sentences in plain English that a newcomer to private equity understands: why it matters to a "
         "buyer and what to do about it. Never introduce or change a number.",
         json.dumps({"findings": payload}) + '\nReturn {"findings":[{"id":..., "so_what":...}]}',
@@ -83,7 +84,7 @@ def _adhoc(owner: str, question: str) -> dict:
     """Open question: LLM-written SQL (validated, read-only, permission-checked), else hybrid search, else a gap."""
     b = belt()
     if llm_available():
-        system = (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
+        system = sop(owner) + (f"You are the {OWNERS[owner]} on a PE due-diligence team, focused on {FOCUS[owner]}. Write ONE DuckDB "
                   "SELECT over this data room schema that answers the task. Prefer the std_* views (standard fields mapped "
                   f"from the seller's files; money in {deal()['currency']} millions, std_ledger.amount negative for costs). "
                   "If the schema cannot answer it, return sql null.\n"

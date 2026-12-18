@@ -15,6 +15,8 @@ something said in meeting 1. Tables:
   discrepancies  automatic conflicts between facts with the same key
   questions    the Q&A tracker: follow-up questions for the seller
   audit_log    append-only, hash-chained record of every agent action
+  episodes     episodic memory: one row per run (review, question, seller round, upload),
+               with its goal, outcome and a snapshot of the result; never cleared by a new run
   graph_nodes / graph_edges   local copy of the knowledge and context graphs
 """
 from __future__ import annotations
@@ -66,12 +68,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
   outputs JSON, docs_read JSON, prev_hash VARCHAR, hash VARCHAR);
 CREATE TABLE IF NOT EXISTS graph_nodes (uid VARCHAR PRIMARY KEY, deal_id VARCHAR, label VARCHAR, graph VARCHAR, props JSON);
 CREATE TABLE IF NOT EXISTS graph_edges (src VARCHAR, rel VARCHAR, dst VARCHAR, deal_id VARCHAR, props JSON);
+CREATE TABLE IF NOT EXISTS episodes (
+  episode_id VARCHAR PRIMARY KEY, deal_id VARCHAR, run_id VARCHAR, kind VARCHAR, goal VARCHAR, started_at TIMESTAMP,
+  finished_at TIMESTAMP, status VARCHAR, summary VARCHAR, details JSON);
 CREATE TABLE IF NOT EXISTS events (
   deal_id VARCHAR, run_id VARCHAR, seq INTEGER, ts TIMESTAMP, type VARCHAR, agent VARCHAR, payload JSON);
 """
 
 _JSON_COLS = {"metric", "evidence", "meta", "breakdown", "questions", "payload", "source", "inputs", "outputs",
-              "docs_read", "props"}
+              "docs_read", "props", "details"}
 
 
 def _now() -> dt.datetime:
@@ -137,6 +142,21 @@ class DealMemory:
         """Clear the previous run's analysis but keep the deal timeline (meetings, Q&A)."""
         for t in ("work_items", "findings", "debate", "memo", "events", "facts", "discrepancies", "questions"):
             self._exec(f"DELETE FROM {t} WHERE deal_id=?", [deal_id])
+
+    # ---------- episodes (episodic memory) ----------
+    def add_episode(self, deal_id: str, run_id: str, kind: str, goal: str) -> str:
+        eid = new_id("ep")
+        self._exec("INSERT INTO episodes VALUES (?,?,?,?,?,?,NULL,'running','',?)",
+                   [eid, deal_id, run_id, kind, goal, _now(), json.dumps({})])
+        return eid
+
+    def finish_episode(self, episode_id: str, status: str, summary: str, details: dict) -> None:
+        self._exec("UPDATE episodes SET finished_at=?, status=?, summary=?, details=? WHERE episode_id=?",
+                   [_now(), status, summary, json.dumps(details, default=str), episode_id])
+
+    def episodes(self, deal_id: str, kind: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM episodes WHERE deal_id=?" + (" AND kind=?" if kind else "") + " ORDER BY started_at"
+        return self._rows(sql, [deal_id, kind] if kind else [deal_id])
 
     # ---------- plan ----------
     def add_work_item(self, deal_id: str, run_id: str, owner: str, title: str, check_id: str | None,

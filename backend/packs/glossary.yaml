@@ -1,0 +1,65 @@
+# Semantic memory: the team's own definitions of deal terms. Ask the Deal Lead answers
+# "what is X?" from here, then shows this deal's figure for X from the data room.
+ARR:
+  aliases: [annual recurring revenue, arr]
+  definition: Annual recurring revenue, the yearly value of subscription contracts in force at a date. It excludes one-off fees such as implementation or consulting.
+NRR:
+  aliases: [net revenue retention, net dollar retention, ndr, nrr]
+  definition: Net revenue retention, this year's recurring revenue from last year's customers divided by what those same customers paid last year. Above 100% means upsell outweighs churn.
+Churn:
+  aliases: [churn, gross churn, logo churn]
+  definition: Revenue or customers lost in a period. Gross churn ignores upsell; logo churn counts customers rather than revenue.
+EBITDA:
+  aliases: [ebitda]
+  definition: Earnings before interest, tax, depreciation and amortisation, a proxy for operating cash profit and the usual base for a buyout price.
+Adjusted EBITDA:
+  aliases: [adjusted ebitda, add-back, add-backs, addback, addbacks, normalised ebitda]
+  definition: EBITDA after the seller adds back costs it calls one-off or non-recurring. Each add-back needs evidence; unsupported ones inflate the price.
+Quality of earnings:
+  aliases: [quality of earnings, qoe]
+  definition: A review of whether reported profit is real, recurring and cash-backed, usually by rebuilding EBITDA from the ledger and testing every adjustment.
+Customer concentration:
+  aliases: [customer concentration, concentration, top 10 share, top-10 share]
+  definition: The share of revenue from the largest customers. High concentration means losing one customer hurts a lot.
+Change of control:
+  aliases: [change of control, change-of-control, coc]
+  definition: A contract clause that lets the other party terminate or renegotiate if the company is sold. A buyout triggers it.
+Most-favoured customer:
+  aliases: [most-favoured customer, most favoured customer, mfn, most favoured nation, most-favoured nation]
+  definition: A clause promising a customer the best price the company gives anyone, so a discount to one customer spreads to others.
+Liability cap:
+  aliases: [liability cap, uncapped liability, limitation of liability]
+  definition: The maximum a party can owe under a contract. An uncapped liability means no limit, a risk a buyer prices or insures.
+Working capital:
+  aliases: [working capital, nwc, net working capital]
+  definition: Short-term assets minus short-term liabilities, mainly receivables, inventory and payables. Buyers agree a normal level and adjust the price for any shortfall.
+Debtor days:
+  aliases: [debtor days, dso, days sales outstanding, receivable days]
+  definition: How long customers take to pay on average. Rising debtor days tie up cash and can hide collection problems.
+Net debt:
+  aliases: [net debt, debt-like items, debt like items]
+  definition: Borrowings minus cash, plus debt-like items such as unpaid tax or deferred revenue the buyer must fund. It is deducted from enterprise value to get the equity price.
+Enterprise value:
+  aliases: [enterprise value, ev, valuation multiple, ev/ebitda]
+  definition: The value of the whole business before debt and cash, often quoted as a multiple of EBITDA or ARR.
+Runway:
+  aliases: [runway, cash runway, burn]
+  definition: How many months the company can operate on its cash at the current burn rate.
+Key-person risk:
+  aliases: [key person, key-person, key man]
+  definition: Dependence on one individual for revenue, relationships or know-how, so their departure would hurt the business.
+Information memorandum:
+  aliases: [information memorandum, im, cim, teaser]
+  definition: The seller's marketing document for the sale. Its numbers are claims to test, not evidence.
+Data room:
+  aliases: [data room, vdr, virtual data room]
+  definition: The set of documents the seller shares for diligence. This team only answers from it, the meeting transcripts and its own verified findings.
+Red flag:
+  aliases: [red flag]
+  definition: A finding serious enough to change the price, the structure or the decision to invest.
+Emiratisation:
+  aliases: [emiratisation, emiratization]
+  definition: The UAE rule requiring private companies of a set size to employ a quota of UAE nationals, with fines for shortfalls.
+End-of-service gratuity:
+  aliases: [gratuity, end of service, end-of-service]
+  definition: A lump sum UAE employers owe staff when they leave, based on salary and years of service. Unfunded gratuity is a debt-like item.

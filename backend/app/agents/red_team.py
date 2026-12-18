@@ -18,6 +18,7 @@ import json
 import re
 from dataclasses import dataclass
 
+from app.memory.procedural import sop
 from app.agents.context import emit, pace
 from app.agents.toolbelt import ToolBelt, belt
 from app.agents.trace import challenge_node
@@ -118,7 +119,7 @@ def _llm_claims(deal_id: str, run_id: str, have: set[str]) -> int:
         return 0
     res = belt().search("revenue EBITDA customers growth debt claims highlights", k=12, doc_types=["cim"])
     text = "\n".join(h["quote"] for h in res["results"])
-    out = ask_json("You extract the seller's quantitative claims from an information memorandum. Only use numbers stated "
+    out = ask_json(sop("red_team") + "You extract the seller's quantitative claims from an information memorandum. Only use numbers stated "
                    "in the text. Quote the sentence exactly.",
                    json.dumps({"facts_wanted": keys, "text": text[:6000]}) +
                    '\nReturn {"claims":[{"key":..., "value": <number>, "quote": <exact sentence>}]}')
@@ -310,7 +311,7 @@ def _llm_challenges(deal_id: str, run_id: str, round_no: int, drafts: list[dict]
     mem = get_memory()
     payload = [{"id": f["finding_id"], "owner": f["owner"], "title": f["title"], "claim": f["claim"]} for f in drafts]
     out = ask_json(
-        "You are the Red Team on a private equity deal: a skeptical partner. Read the draft findings and raise at most 2 "
+        sop("red_team") + "You are the Red Team on a private equity deal: a skeptical partner. Read the draft findings and raise at most 2 "
         "sharp questions an investment committee member would ask that the findings do not already answer. Be specific.",
         json.dumps({"findings": payload}) + '\nReturn {"challenges":[{"finding_id":..., "message":...}]}')
     for ch in (out or {}).get("challenges", [])[:2]:

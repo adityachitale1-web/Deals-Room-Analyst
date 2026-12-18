@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 
+from app.memory.procedural import sop
 from app.agents.context import emit, pace
 from app.agents.playbook import BY_ID, OWNERS, active_checks, opening_plan
 from app.agents.specialists import FOCUS, owner_for
@@ -66,7 +67,7 @@ def decompose(question: str) -> dict:
                  if picked else "No playbook check covers this; routing it as an ad-hoc task.")
     if llm_available():
         out = ask_json(
-            "You are the Deal Lead of a private equity due-diligence team. Break the user's question into sub-tasks. Pick "
+            sop("deal_lead") + "You are the Deal Lead of a private equity due-diligence team. Break the user's question into sub-tasks. Pick "
             "every relevant check id from the playbook, and add at most 2 ad-hoc tasks only for parts no check covers, "
             "each owned by one specialist: " + json.dumps(FOCUS),
             json.dumps({"question": question, "playbook": {c.id: c.title for c in active_checks()}})

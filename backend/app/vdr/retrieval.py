@@ -182,6 +182,14 @@ def find_sentence(file: str, pattern: str, role: str = DEFAULT_ROLE) -> dict | N
     return None
 
 
+def stats() -> dict:
+    """Size of the document index (semantic memory)."""
+    with connect() as con:
+        docs, latest = con.execute("SELECT count(*), count(*) FILTER (WHERE is_latest) FROM documents").fetchone()
+        blocks = con.execute("SELECT count(*) FROM blocks").fetchone()[0]
+    return {"documents": docs, "latest_documents": latest, "passages": blocks}
+
+
 def reset() -> None:
     from app.agents.toolbelt import _paths
 

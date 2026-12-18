@@ -23,6 +23,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from app.memory.procedural import sop
 from app.agents.context import emit
 from app.agents.toolbelt import belt, doc_node
 from app.agents.verify import quote_check
@@ -115,7 +116,7 @@ def _llm(d: dict) -> dict[str, dict]:
         size += len(b["text"])
     if cur:
         pieces.append(cur)
-    system = ("You are the Legal & Contract Risk agent on a due-diligence team. From this contract excerpt, extract the "
+    system = sop("legal") + ("You are the Legal & Contract Risk agent on a due-diligence team. From this contract excerpt, extract the "
               "clauses below. For each clause type present, copy ONE sentence EXACTLY as the quote and give its block id. "
               "Mark present false when the excerpt does not contain it; never guess.\n"
               f"Return {{\"clauses\": {json.dumps(SCHEMA)}}} with only the clause types you can quote.")

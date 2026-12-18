@@ -739,6 +739,87 @@ def page_audit() -> None:
                                     "Hash": (e.get("hash") or "")[:12]} for e in log]), hide_index=True, width="stretch")
 
 
+def page_memory() -> None:
+    _deal_header("Agent memory", "The four kinds of memory the team uses: what it is doing now, what it has done, "
+                 "what it knows, and how it works.")
+    from app.memory import episodic, procedural, semantic, working
+
+    eps = mem.episodes(DEAL)
+    pads = working.pads(DEAL)
+    sem = semantic.summary(DEAL)
+    procs = procedural.load_all()
+    k = st.columns(4)
+    k[0].metric("Working memory", f"{len(pads)} active task" + ("" if len(pads) == 1 else "s"), border=True,
+                help="Short-term scratchpad of the task running now, plus the last few Ask exchanges.")
+    k[1].metric("Episodic memory", f"{len(eps)} episodes", border=True,
+                help="Dated record of every review, question, seller round and upload, with its outcome.")
+    k[2].metric("Semantic memory", f"{(sem.get('index') or {}).get('passages', 0):,} passages", border=True,
+                help="Document index, fact store, knowledge graph, rule packs and glossary.")
+    k[3].metric("Procedural memory", f"{len(procs)} procedures", border=True,
+                help="Skill-style operating procedures, one per agent, loaded at run time.")
+    t1, t2, t3, t4 = st.tabs(["Working", "Episodic", "Semantic", "Procedural"])
+    with t1:
+        with _section("Running now", "Each task's scratchpad: its goal, the plan and the latest note from each agent. "
+                      "It is cleared when the task ends, and the outcome moves to episodic memory."):
+            if not pads:
+                st.caption("Nothing is running. Start a review or ask a question to see the scratchpad fill in.")
+            for p in pads:
+                st.markdown(f"**{p['kind'].title()}**: {p['goal']}  \n{p['steps']} steps so far")
+                if p["notes"]:
+                    st.dataframe(pd.DataFrame([{"Agent": AGENT_NAMES.get(a, a), "Latest note": n} for a, n in p["notes"].items()]),
+                                 hide_index=True, width="stretch")
+        with _section("Conversation window", f"The last {working.WINDOW} Ask exchanges. A short follow-up such as "
+                      "\"and for FY24?\" or \"why is that?\" carries the topic of the last question."):
+            conv = working.conversation(DEAL)
+            if not conv:
+                st.caption("No questions yet.")
+            for c in conv:
+                st.markdown(f"**Q:** {c['question']}")
+                st.caption((c["answer"] or "")[:300] + ("..." if len(c["answer"] or "") > 300 else ""))
+    with t2:
+        with _section("What the team has done on this deal", "Episodes are never cleared by a new run."):
+            if not eps:
+                st.caption("No episodes yet.")
+            else:
+                st.dataframe(pd.DataFrame([{"Started (UTC)": str(e["started_at"])[:16].replace("T", " "), "Type": e["kind"].replace("_", " "),
+                                            "Goal": e["goal"], "Status": e["status"], "Outcome": e["summary"]}
+                                           for e in reversed(eps)]), hide_index=True, width="stretch")
+        cmp = episodic.compare_reviews(DEAL)
+        with _section("Since the previous review"):
+            if not cmp:
+                st.caption("Run the review twice (for example after a seller round) to see what changed.")
+            else:
+                c = st.columns(3)
+                c[0].metric("Score change", f"{cmp['score_change']:+d}" if cmp["score_change"] is not None else "n/a")
+                c[1].metric("New findings", len(cmp["new"]))
+                c[2].metric("No longer raised", len(cmp["gone"]))
+                for f in cmp["new"][:8]:
+                    st.markdown(f"- New: {f['title']} ({f['severity']})")
+                for f in cmp["gone"][:8]:
+                    st.markdown(f"- Gone: {f['title']} ({f['severity']})")
+    with t3:
+        idx, kg = sem.get("index") or {}, sem.get("knowledge_graph") or {}
+        c = st.columns(4)
+        c[0].metric("Documents indexed", idx.get("latest_documents", 0), border=True)
+        c[1].metric("Facts with sources", sem.get("facts", 0), border=True)
+        c[2].metric("Knowledge graph", f"{kg.get('nodes', 0)} nodes", border=True)
+        c[3].metric("Glossary terms", sem.get("glossary_terms", 0), border=True)
+        st.caption("Agents retrieve from the index (keyword plus vector search), the fact store and the knowledge graph. "
+                   "The rule packs hold the deal-type, country and sector rules. Ask \"What is NRR?\" to get the "
+                   "glossary definition next to this deal's own figure.")
+        with _section("Glossary"):
+            st.dataframe(pd.DataFrame([{"Term": t, "Definition": e["definition"]} for t, e in semantic.glossary().items()]),
+                         hide_index=True, width="stretch")
+    with t4:
+        st.caption("Each agent follows a written procedure in backend/procedures/. With a model key, it is added to the "
+                   "agent's instructions, so editing the file changes how the agent works. Every episode records the "
+                   "procedures and versions it used.")
+        for a, p in procs.items():
+            with st.expander(f"{AGENT_NAMES.get(a, a.replace('_', ' ').title())}: {p['name']}  (version {p['version']})"):
+                st.markdown(f"**When:** {p.get('when', '')}  \n**Tools:** {', '.join(p.get('tools') or [])}")
+                st.markdown(p["steps"])
+
+
 if st.session_state.pop("open_ask", False):
     ask_dialog()
 
@@ -765,12 +846,13 @@ PAGES = {
     "interactions": st.Page(page_interactions, title="Agent interactions", icon=":material/hub:", url_path="interactions"),
     "graphs": st.Page(page_graphs, title="Knowledge and context graphs", icon=":material/share:", url_path="graphs"),
     "audit": st.Page(page_audit, title="Audit trail", icon=":material/history:", url_path="audit"),
+    "memory": st.Page(page_memory, title="Agent memory", icon=":material/psychology:", url_path="memory"),
 }
 nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
     "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"]],
-    "How the agents worked": [PAGES["interactions"], PAGES["graphs"], PAGES["audit"]],
+    "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
 })
 with st.sidebar:
     st.divider()

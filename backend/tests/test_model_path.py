@@ -49,7 +49,7 @@ def fake(system, user):
                 return {"clauses": {"change_of_control": {"present": True, "effect": "termination right",
                                                           "detail": "fake", "block": b, "quote": m.group(0).strip()}}}
         return {"clauses": {}}
-    if system.startswith("You are the Judge"):
+    if "You are the Judge" in system:
         p = json.loads(user.split("\nReturn")[0])
         if "Model-read issue" in p["title"]:
             return {"verdict": "downgrade", "severity": "Medium", "reason": "Single passage; not High."}
