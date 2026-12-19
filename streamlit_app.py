@@ -26,7 +26,9 @@ sys.path.insert(0, str(ROOT / "backend"))
 # Secrets become environment variables before the engine reads its settings.
 try:
     for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_EFFORT", "OPENAI_API_KEY", "OPENAI_MODEL_NAME", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE",
-              "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT", "JUDGE_ACCESS_CODE", "DAILY_BUDGET_USD"):
+              "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT", "JUDGE_ACCESS_CODE", "DAILY_BUDGET_USD",
+              "R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_JURISDICTION", "R2_ENDPOINT",
+              "DATA_ENCRYPTION_PASSPHRASE", "SIGNUP_CODE", "RETENTION_DAYS", "GUEST_RETENTION_HOURS", "TRACE_DOCUMENT_TEXT"):
         if k in st.secrets and not os.environ.get(k):
             os.environ[k] = str(st.secrets[k])
 except Exception:  # noqa: BLE001  (no secrets file locally)
@@ -35,13 +37,18 @@ except Exception:  # noqa: BLE001  (no secrets file locally)
 if os.environ.get("LANGSMITH_API_KEY"):
     os.environ.setdefault("LANGSMITH_TRACING", "true")
     os.environ.setdefault("LANGSMITH_PROJECT", "deal-room-analyst")
+    # Traces keep each run's shape (steps, timing, cost) but not document text or answers, unless switched on for test data.
+    if os.environ.get("TRACE_DOCUMENT_TEXT", "").lower() not in ("1", "true", "yes"):
+        for k in ("LANGSMITH_HIDE_INPUTS", "LANGSMITH_HIDE_OUTPUTS", "LANGCHAIN_HIDE_INPUTS", "LANGCHAIN_HIDE_OUTPUTS"):
+            os.environ[k] = "true"
 os.environ.setdefault("STEP_DELAY_S", "0")
 os.chdir(ROOT / "backend")  # the engine reads backend/.env when present (local runs)
 
 import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from app import workspace  # noqa: E402
+from app import auth, storage, workspace  # noqa: E402
+from app.config import get_settings, set_active_deal_dir  # noqa: E402
 from app.agents.trace import AGENT_NAMES  # noqa: E402
 from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
@@ -96,6 +103,21 @@ def _boot() -> None:
         if not S["done"]:
             from app.agents.seller_qa import reset_uploads
 
+            if storage.enabled():
+                box.write("Restoring saved deals and accounts from encrypted storage…")
+                try:
+                    ok, sec = _timed(lambda: S.__setitem__("restored", storage.restore()), 120)
+                    S["steps"].append(("Storage", sec, ok))
+                    box.write(f"Restored {S.get('restored', 0)} files ({sec}s)")
+                except Exception as e:  # noqa: BLE001
+                    S["steps"].append(("Storage", 0, False))
+                    box.write(f"Could not reach storage ({type(e).__name__}); continuing with this server's disk.")
+            try:
+                gone = workspace.purge_expired()
+                if gone:
+                    box.write(f"Retention policy: deleted {len(gone)} expired deal(s).")
+            except Exception as e:  # noqa: BLE001
+                print(f"[boot] purge failed: {e}", flush=True)
             box.write("Connecting to the graph database (Neo4j)…")
             ok, sec = _timed(lambda: get_graph().status(), 15)
             S["steps"].append(("Neo4j", sec, ok))
@@ -141,13 +163,44 @@ def _access_code() -> str:
 
 
 def _unlocked() -> bool:
-    """Claude is on for this visitor: no access code is configured, or they entered it."""
-    return not _access_code() or st.session_state.get("judge_ok", False)
+    """Claude is on for this visitor: no access code is configured, they entered it, or they are signed in to a firm
+    workspace that was created with the sign-up code (so only invited firms spend on Claude)."""
+    signed_in = bool((st.session_state.get("user") or {}).get("firm_id")) and bool(get_settings().signup_code)
+    return not _access_code() or st.session_state.get("judge_ok", False) or signed_in
+
+
+def _user() -> dict:
+    return st.session_state.get("user") or dict(auth.GUEST)
+
+
+def _guest_id() -> str:
+    import secrets
+
+    return st.session_state.setdefault("guest_id", secrets.token_hex(8))
+
+
+def _visible_deals() -> list[dict]:
+    return [d for d in workspace.list_deals() if auth.can_see(_user(), d, _guest_id())]
+
+
+def _open_session_deal() -> None:
+    """Each browser session works on its own deal; it starts on the bundled sample."""
+    want = st.session_state.get("deal_id")
+    vis = {d["deal_id"]: d for d in _visible_deals()}
+    if want not in vis:
+        want = next((i for i, d in vis.items() if Path(d["path"]).resolve() == get_settings().data_dir.resolve()), None) \
+            or next(iter(vis))
+        st.session_state.deal_id = want
+    set_active_deal_dir(vis[want]["path"])
+    if not get_settings().vdr_db.exists():  # first open on this server (for example after a restart): index it once
+        with st.spinner("Indexing the data room…"):
+            workspace.activate(want)
 
 
 print("[boot] script start", flush=True)
-set_live(_unlocked())
 _boot()
+_open_session_deal()
+set_live(_unlocked())
 D = deal()
 DEAL = D["deal_id"]
 CUR = D["currency"]
@@ -223,9 +276,55 @@ def _access_box() -> None:
         st.caption(f"Claude spend today: **USD {spend_today_usd():.2f}** of USD {budget:.2f}")
 
 
+def _reviewer() -> str:
+    u = _user()
+    return f"{u['name']} ({u['firm']})" if u.get("firm_id") else ROLE_LABELS[role]
+
+
+def _account_box() -> None:
+    """Sign in to a firm workspace, or carry on as a guest (sample deals plus your own uploads, private to this browser)."""
+    u = _user()
+    if u.get("firm_id"):
+        role_label = auth.ROLES[u["role"]]["label"]
+        st.markdown(f"**{u['name']}** · {u['firm']}  \n:grey[{role_label}]")
+        if st.button("Sign out", icon=":material/logout:", width="stretch"):
+            for k in ("user", "deal_id", "judge_ok"):
+                st.session_state.pop(k, None)
+            st.rerun()
+        return
+    with st.expander("Sign in to your firm's workspace", icon=":material/lock:"):
+        t1, t2 = st.tabs(["Sign in", "Create a firm workspace"])
+        with t1, st.form("sign_in", border=False):
+            em = st.text_input("Email")
+            pw = st.text_input("Password", type="password")
+            if st.form_submit_button("Sign in", type="primary", width="stretch"):
+                try:
+                    st.session_state.user = auth.sign_in(em, pw)
+                    st.session_state.pop("deal_id", None)
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+        with t2, st.form("sign_up", border=False):
+            firm = st.text_input("Firm name")
+            nm = st.text_input("Your name")
+            em2 = st.text_input("Work email")
+            pw2 = st.text_input("Password (10+ characters)", type="password")
+            code = st.text_input("Sign-up code", type="password") if get_settings().signup_code else ""
+            if st.form_submit_button("Create workspace", width="stretch"):
+                try:
+                    st.session_state.user = auth.sign_up(firm, nm, em2, pw2, code)
+                    st.session_state.pop("deal_id", None)
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+    st.caption("Not signed in: you can open the sample deals, and anything you upload stays private to this browser "
+               f"and is deleted after {get_settings().guest_retention_hours} hours.")
+
+
 with st.sidebar:
+    _account_box()
     st.markdown("**Open deal**")
-    deals = workspace.list_deals()
+    deals = _visible_deals()
     ids = [d["deal_id"] for d in deals]
     pick = st.selectbox("Open deal", ids, index=ids.index(DEAL) if DEAL in ids else 0, label_visibility="collapsed",
                         format_func=lambda i: next(f"{d['name']} ({d['deal_type'].replace('_', ' ')}, {d['jurisdiction'].upper()})"
@@ -233,9 +332,15 @@ with st.sidebar:
     if pick != DEAL and st.button("Open this deal", type="primary", width="stretch"):
         with st.spinner("Indexing the data room and mapping it…"):
             workspace.activate(pick)
+        st.session_state.deal_id = pick
         st.rerun()
-    role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r],
-                        help="The deal team cannot read clean-team documents (customer pricing, payroll, executive pay).")
+    if auth.data_role(_user()):
+        role = auth.data_role(_user())
+        st.caption(f"Document access: **{ROLE_LABELS[role]}** (set by your role)")
+    else:
+        role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r],
+                            help="The deal team cannot read clean-team documents (customer pricing, payroll, executive pay). "
+                                 "Signed-in members get the access their role allows.")
     if _is_sample():
         st.caption(":orange[**Sample data.**] The company, documents, meeting transcripts and seller answers in this "
                    "deal are fictional, written for this demo.")
@@ -365,13 +470,18 @@ def approval_box() -> None:
     with st.container(border=True):
         st.markdown("**:orange[Waiting for your approval.]** The agents have finished and drafted the IC memo. The run is "
                     "paused (a LangGraph interrupt) until a person approves the memo or sends it back. Read it under **IC memo** first.")
+        u = _user()
+        if u.get("firm_id") and not auth.is_admin(u):
+            st.caption("Only a partner in your firm can approve or send back the memo.")
+            return
+        who = f"{u['name']} ({auth.ROLES[u['role']]['label']})" if u.get("firm_id") else "Deal team"
         note = st.text_input("Note for the record (optional)", key="approval_note")
         a, b, _ = st.columns([1, 1, 2])
         if a.button("Approve memo", type="primary", icon=":material/check:", width="stretch"):
-            decide_approval(DEAL, "approve", by="Deal team", note=note)
+            decide_approval(DEAL, "approve", by=who, note=note)
             st.rerun()
         if b.button("Send back", icon=":material/undo:", width="stretch"):
-            decide_approval(DEAL, "send_back", by="Deal team", note=note)
+            decide_approval(DEAL, "send_back", by=who, note=note)
             st.rerun()
 
 
@@ -506,15 +616,26 @@ def page_upload() -> None:
                                  type=["pdf", "docx", "xlsx", "csv", "zip"])
         meetings = st.file_uploader("Meeting transcripts (optional)", accept_multiple_files=True, type=["md", "txt"])
         go = st.form_submit_button("Create deal and map the room", type="primary")
+    if go and _user().get("firm_id") is None:
+        st.caption("You're not signed in, so this deal will be private to this browser and deleted after "
+                   f"{get_settings().guest_retention_hours} hours.")
     if go:
         if not name or not files:
             st.error("Give the deal a name and add at least one file.")
         else:
+            import secrets
+
+            deal_id = workspace.slug(name)
+            if any(d["deal_id"] == deal_id for d in workspace.list_deals()) or auth.owner(deal_id):
+                deal_id = f"{deal_id}_{secrets.token_hex(3)}"  # never overwrite another firm's (or session's) deal
             with st.spinner("The Librarian is filing and mapping the documents…"):
-                r = workspace.create_deal({"name": name, "target": target or name, "buyer": buyer, "deal_type": dtype,
-                                           "jurisdiction": juris, "sector": sector, "currency": cur, "as_of": str(as_of)},
+                r = workspace.create_deal({"deal_id": deal_id, "name": name, "target": target or name, "buyer": buyer,
+                                           "deal_type": dtype, "jurisdiction": juris, "sector": sector, "currency": cur,
+                                           "as_of": str(as_of)},
                                           [(f.name, f.getvalue()) for f in files], [(f.name, f.getvalue()) for f in meetings or []])
-            st.success(f"Created {r['deal_id']} with {len(r['files'])} documents.")
+            auth.register_deal(r["deal_id"], _user(), _guest_id())
+            st.session_state.deal_id = r["deal_id"]
+            st.success(f"Created {r['name'] if 'name' in r else name} with {len(r['files'])} documents.")
             st.rerun()
 
 
@@ -777,7 +898,7 @@ VERDICTS = {"agree": "Agree", "disagree": "Disagree", "unsure": "Not sure"}
 def _verdict_box(fd: dict) -> None:
     """Practitioner feedback: a reviewer marks whether the finding is right. Kept across reviews."""
     mine = next((f for f in reversed(mem.feedback(DEAL)) if f["finding_id"] == fd["finding_id"]
-                 and f["reviewer"] == ROLE_LABELS[role]), None)
+                 and f["reviewer"] == _reviewer()), None)
     with st.container(border=True):
         st.markdown("<div class='dra-note'>Is this finding right? Your verdict is used to measure the team's accuracy "
                     "(Overview › Impact and accuracy).</div>", unsafe_allow_html=True)
@@ -787,7 +908,7 @@ def _verdict_box(fd: dict) -> None:
         note = b.text_input("Why (optional)", value=(mine or {}).get("comment") or "", key=f"vn_{fd['finding_id']}",
                             label_visibility="collapsed", placeholder="Why? (optional)")
         if c.button("Save", key=f"vs_{fd['finding_id']}", disabled=not v, width="stretch"):
-            mem.add_feedback(DEAL, fd, v, note, ROLE_LABELS[role])
+            mem.add_feedback(DEAL, fd, v, note, _reviewer())
             from app.agents.trace import sync_memory_safe
             sync_memory_safe(DEAL)
             st.toast("Verdict saved", icon=":material/check:")
@@ -1197,7 +1318,8 @@ def page_impact() -> None:
                 mem.add_interview({"person": person, "role": role_, "firm_type": firm, "held_on": str(held or ""), "quote": quote,
                                    "pain_points": pains, "what_changed": changed, "consent_to_quote": consent})
                 st.rerun()
-        st.caption("Interviews and verdicts added in the app are kept on this server only and can be lost when the app restarts. "
+        st.caption("Interviews and verdicts are saved to encrypted storage and survive restarts." if storage.enabled() else
+                   "Interviews and verdicts are kept on this server only and can be lost when the app restarts. "
                    "Download them and commit interviews to data/feedback/interviews.yaml to keep them.")
 
 
@@ -1207,52 +1329,147 @@ def _delete_dialog() -> None:
                 "the Q&A tracker, the audit trail, both graphs (in Neo4j too) and the saved run state. It can't be undone.")
     typed = st.text_input(f"Type the deal name ({D['name']}) to confirm")
     if st.button("Delete permanently", type="primary", disabled=typed.strip() != D["name"], icon=":material/delete_forever:"):
-        rec = workspace.delete_deal(DEAL)
-        with st.spinner("Opening the sample deal…"):
-            workspace.activate(next(d["deal_id"] for d in workspace.list_deals() if d["sample"]))
+        rec = workspace.delete_deal(DEAL, _user().get("email") or "guest")
+        st.session_state.pop("deal_id", None)
         st.session_state["deleted_msg"] = f"Deleted {D['name']} ({sum(rec['rows'].values())} records)."
         st.rerun()
 
 
 def page_privacy() -> None:
-    _deal_header("Data and privacy", "Where this deal's documents are kept, who can see them, what leaves the server, "
-                 "and how to delete them.")
-    from app.config import get_settings
-
+    _deal_header("Data and privacy", "Who can see this deal, where its data is kept, what leaves the server, how long it is "
+                 "kept, and how to delete it.")
     s = get_settings()
+    u = _user()
     if msg := st.session_state.pop("deleted_msg", None):
         st.success(msg, icon=":material/check:")
     lsm = bool(os.environ.get("LANGSMITH_API_KEY") or os.environ.get("LANGCHAIN_API_KEY"))
-    with _section("What leaves the server right now"):
+    hidden = os.environ.get("TRACE_DOCUMENT_TEXT", "").lower() not in ("1", "true", "yes")
+    st_ = storage.describe()
+    a, b = st.columns(2)
+    with a, _section("Who can see this deal"):
+        info = next((d for d in workspace.list_deals() if d["deal_id"] == DEAL), {})
+        rec = auth.owner(DEAL)
+        if info.get("sample"):
+            st.markdown("- A **sample deal** that ships with the app: everyone can open it.")
+        elif rec and rec.get("firm_id"):
+            firm = next((m["firm"] for m in auth.members(rec["firm_id"])), "your firm")
+            st.markdown(f"- Only members of **{firm}** can list, open, ask about or delete it. Other firms and guests can't see it.")
+        else:
+            st.markdown("- Uploaded without signing in: private to the browser session that uploaded it, and deleted after "
+                        f"{s.guest_retention_hours} hours.")
+        st.markdown(f"- Document access for you: **{ROLE_LABELS[role]}**. The deal team can't open restricted documents "
+                    "(customer pricing, payroll, executive pay); every agent tool enforces it.\n"
+                    "- Roles: **Partner** (full access, manages members, approves memos, deletes deals), **Associate** "
+                    "(deal-team access), **Clean team** (clean-team access).")
+    with b, _section("Where it is kept"):
+        if st_["enabled"]:
+            st.markdown(f"- **Permanent storage:** {st_['provider']}, bucket `{st_['bucket']}`, jurisdiction "
+                        f"**{st_['jurisdiction']}**. Every file is encrypted on this server (AES, key derived from a passphrase "
+                        "held only in the app's Secrets) before upload, so the storage provider holds ciphertext only.\n"
+                        "- Kept: accounts, uploaded documents, seller uploads, findings, memos, verdicts, interviews, the audit "
+                        "trail, model spend and paused reviews. Search indexes are rebuilt from the documents.\n"
+                        f"- Last saved: {st_['last_push'] or 'nothing yet this session'}.")
+            if st.button("Test the storage connection", icon=":material/cloud_done:"):
+                ok, why = storage.check()
+                (st.success if ok else st.error)(why)
+        else:
+            st.markdown("- :orange[**No permanent storage configured.**] Data lives on this server's disk and is lost when the "
+                        "hosted app restarts. Add the R2 values to Secrets to keep it (see docs/DATA_HANDLING.md).")
+        st.markdown("- **App server:** Streamlit Community Cloud. Its trust page says data is encrypted in transit (TLS 1.2+) "
+                    "and at rest (AES-256), and does not name a region or let you pick one. "
+                    "[Source](https://docs.streamlit.io/deploy/streamlit-community-cloud/get-started/trust-and-security), "
+                    "checked 19 Dec 2026. A firm that needs its own region runs the same app on its own cloud account.")
+    with _section("What leaves the server"):
         st.dataframe(pd.DataFrame([
-            {"Service": "Anthropic Claude API", "Status": "on" if s.llm_provider == "anthropic" else "off",
+            {"Service": "Anthropic Claude API", "Status": "on" if s.llm_provider == "anthropic" and _unlocked() else "off",
              "Receives": "Passages, table rows and questions the agents are working on"},
             {"Service": "Neo4j Aura", "Status": "on" if get_graph().status()["backend"] == "neo4j" else "off",
              "Receives": "Knowledge and context graphs (companies, people, contracts, clauses, findings)"},
-            {"Service": "LangSmith", "Status": "on" if lsm else "off",
-             "Receives": "Full run traces, including document text. Turn off for real deals."},
+            {"Service": "LangSmith", "Status": ("on, without document text" if hidden else "on, WITH document text") if lsm else "off",
+             "Receives": "Run traces: steps, timing, cost" + ("" if hidden else ", plus document text and answers (test data only)")},
+            {"Service": "Cloudflare R2", "Status": "on" if st_["enabled"] else "off", "Receives": "Encrypted files only"},
             {"Service": "Hugging Face", "Status": "download only", "Receives": "Nothing (the embedding model is downloaded once)"},
         ]), hide_index=True, width="stretch")
         st.caption("Anthropic's API data page says retained data \"is never used for model training without your express "
-                   "permission\", and that prompts and outputs are not kept by default except for models that require 30-day "
-                   "retention. [Source](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), checked 18 Dec 2026.")
-    a, b = st.columns(2)
-    with a, _section("Where it is kept"):
-        st.markdown("- Its own workspace on this server: the files, a separate search index and the deal map.\n"
-                    "- Findings, memo, Q&A, audit trail and usage in the deal memory, keyed by deal.\n"
-                    "- The hosted demo's disk is temporary: a restart clears uploaded deals.")
-    with b, _section("Who can see what"):
-        st.markdown(f"- You are viewing as **{ROLE_LABELS[role]}**. The deal team cannot open restricted documents "
-                    "(customer pricing, payroll, executive pay); every agent tool enforces it.\n"
-                    "- :orange[Not built yet:] sign-in. Anyone with the app link can open any deal and switch roles.")
-    with _section("Delete this deal", "Removes everything derived from this deal. Sample deals that ship with the app can't be deleted."):
-        sample = next((d["sample"] for d in workspace.list_deals() if d["deal_id"] == DEAL), True)
-        if st.button("Delete this deal…", icon=":material/delete:", disabled=sample,
-                     help="Sample deals can't be deleted." if sample else None):
+                   "permission\". [Source](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention), checked 18 Dec 2026.")
+    c, d = st.columns(2)
+    with c, _section("How long it is kept"):
+        st.markdown(f"- **Firm deals:** {'deleted automatically after ' + str(s.retention_days) + ' days' if s.retention_days else 'kept until a partner deletes them'} "
+                    "(set with RETENTION_DAYS).\n"
+                    f"- **Guest uploads:** deleted after **{s.guest_retention_hours} hours** (GUEST_RETENTION_HOURS).\n"
+                    "- Expired deals are deleted when the server starts, with the same full delete as the button below.\n"
+                    "- Every deletion leaves a one-line record (deal id, time, row counts, no content).")
+    with d, _section("Delete this deal", "Removes the files (in storage too), the index, every finding, the memo, the Q&A "
+                     "tracker, the audit trail, both graphs and the saved run state."):
+        ok = auth.can_delete(u, info, _guest_id()) if info else False
+        why = ("Sample deals can't be deleted." if info.get("sample") else
+               "Only a partner in the owning firm can delete this deal." if not ok else None)
+        if st.button("Delete this deal…", icon=":material/delete:", disabled=not ok, help=why):
             _delete_dialog()
-    st.caption("Not yet in place, and needed before live client data: sign-in and per-user permissions, hosting in the "
-               "client's region, client-held encryption keys, zero data retention with Anthropic, and a log of who viewed what. "
-               "The one-page version is docs/CONFIDENTIALITY.md in the repository.")
+        if why:
+            st.caption(why)
+    st.caption("The sign-off version for a firm is docs/DATA_HANDLING.md in the repository.")
+
+
+def page_team() -> None:
+    _deal_header("Team and access", "Your firm's members, their roles, and who did what.")
+    u = _user()
+    if not u.get("firm_id"):
+        st.info("Sign in to your firm's workspace (sidebar) to manage members. Guests don't have a team.", icon=":material/lock:")
+        return
+    if u.get("must_change"):
+        with _section("Set your own password", "You signed in with a temporary password. Choose your own now."):
+            with st.form("pw_change", border=False):
+                old = st.text_input("Temporary password", type="password")
+                new = st.text_input("New password (10+ characters)", type="password")
+                if st.form_submit_button("Save password", type="primary"):
+                    try:
+                        auth.change_password(u["email"], old, new)
+                        st.session_state.user = auth.user(u["email"])
+                        st.success("Password saved.")
+                    except ValueError as e:
+                        st.error(str(e))
+    with _section(f"Members of {u['firm']}"):
+        mem_rows = auth.members(u["firm_id"])
+        st.dataframe(pd.DataFrame([{"Name": m["name"], "Email": m["email"], "Role": auth.ROLES[m["role"]]["label"],
+                                    "Temporary password": "yes" if m["must_change"] else ""} for m in mem_rows]),
+                     hide_index=True, width="stretch")
+    if auth.is_admin(u):
+        a, b = st.columns(2)
+        with a, _section("Add a member", "They get a temporary password to change at first sign-in."):
+            with st.form("add_member", border=False):
+                nm = st.text_input("Name")
+                em = st.text_input("Email")
+                rl = st.selectbox("Role", list(auth.ROLES), format_func=lambda r: auth.ROLES[r]["label"], index=1)
+                if st.form_submit_button("Add member", type="primary"):
+                    try:
+                        temp = auth.add_member(u, nm, em, rl)
+                        st.success(f"Added. Temporary password (shown once, send it privately): `{temp}`")
+                    except (ValueError, PermissionError) as e:
+                        st.error(str(e))
+        with b, _section("Change a role or remove a member"):
+            others = [m for m in auth.members(u["firm_id"]) if m["email"] != u["email"]]
+            if not others:
+                st.caption("No other members yet.")
+            else:
+                who = st.selectbox("Member", [m["email"] for m in others])
+                rl2 = st.selectbox("New role", list(auth.ROLES), format_func=lambda r: auth.ROLES[r]["label"], key="rl2")
+                x, y = st.columns(2)
+                if x.button("Change role", width="stretch"):
+                    try:
+                        auth.set_role(u, who, rl2)
+                        st.rerun()
+                    except (ValueError, PermissionError, KeyError) as e:
+                        st.error(str(e))
+                if y.button("Remove", width="stretch"):
+                    auth.remove_member(u, who)
+                    st.rerun()
+    with _section("Access log", "Sign-ins, membership changes, deals created and deleted, newest first."):
+        log = auth.access_log(u["firm_id"])
+        if log:
+            st.dataframe(pd.DataFrame(log), hide_index=True, width="stretch")
+        else:
+            st.caption("Nothing yet.")
 
 
 # ------------------------------------------------------------------ navigation
@@ -1305,31 +1522,36 @@ def page_about() -> None:
             "fictional, written for this demo. Any resemblance to a real company is accidental.\n"
             "- **Assumptions:** the time and cost savings use stated assumptions (for example 20 minutes per document "
             "and USD 150 an hour), which you can change on **Impact and accuracy**.\n"
-            "- **Roles:** \"Viewing as\" simulates deal-team and clean-team permissions. There is no sign-in yet.")
+            "- **Accounts:** firms sign in to their own workspace with real roles (partner, associate, clean team). "
+            "Judges can skip sign-in: the guest route shows the sample deals, and \"Viewing as\" switches between the "
+            "deal-team and clean-team views.")
     with b, _section("Built vs planned"):
         st.markdown(
             "**Built and working now**\n"
             "- A team of agents run by LangGraph: Librarian, Deal Lead, three specialists, Red Team, Guardrails and Judge\n"
             "- A human approval step before the IC memo is final\n"
+            "- Sign-in with firm workspaces and roles; each firm's deals are walled off from other firms\n"
+            "- Permanent storage, encrypted before it leaves the server, with retention and deletion rules\n"
             "- Upload of any data room (PDF, Word, Excel, CSV) with deal-type, sector and country rule packs\n"
             "- Knowledge and context graphs in Neo4j, and four kinds of agent memory\n"
             "- Meaning-based search, cited answers, and \"not found in the data room\" when evidence is missing\n"
             "- Word and Excel exports, money at stake per finding, and cost per review\n\n"
             "**Planned**\n"
-            "- Sign-in, with separate workspaces and real permissions per firm\n"
+            "- Single sign-on with a firm's own identity provider (Microsoft, Google, Okta)\n"
             "- Connectors to virtual data room platforms, instead of uploading a zip\n"
             "- Reading of scanned PDFs (OCR)\n"
-            "- Hosting in a chosen region, with zero data retention for model calls\n"
+            "- Hosting on a firm's own cloud in its region, with zero data retention for model calls\n"
             "- More country and sector packs, and a corporate M&A integration mode")
     with _section("Known limitations"):
         st.markdown(
-            "- **Accuracy:** on 20 generated deals it had not seen, the agents caught 92% of planted issues (214 of 233) "
-            "on their rules alone, with 8 false alarms. Weakest areas: US R&D tax credits, cash runway, ledger "
-            "reconciliation and lapsed renewals. Details on **Impact and accuracy**.\n"
+            "- **Accuracy:** on 20 generated deals it had not seen, the agents caught 93% of planted issues (217 of 233) "
+            "on their rules alone, with 1 false alarm. On two hand-written data rooms the rules alone caught about 13 of "
+            "17 and 14 of 16. Weakest areas: growth and valuation checks, US R&D tax credits, cash runway. Details on "
+            "**Impact and accuracy**.\n"
             "- **Claude is limited to protect the budget:** visitors without the access code get the rules-only agents, "
             "and Claude switches off for everyone once the day's budget is used.\n"
-            "- **Hosted storage is temporary:** uploads, ratings and interviews entered here can be lost when the server "
-            "restarts. Download anything you want to keep.\n"
+            "- **Storage:** with the storage bucket configured, uploads, ratings and interviews survive restarts; without "
+            "it they live on the server's disk only. See **Data and privacy**.\n"
             "- **Graph database:** the free Neo4j tier pauses when idle. The app then uses a local copy of the graphs, "
             "so nothing breaks.\n"
             "- **Not advice:** tax rates and local rules in the packs were checked in December 2026 and are for the demo, "
@@ -1349,6 +1571,7 @@ PAGES = {
     "dataroom": st.Page(page_dataroom, title="Documents and clauses", icon=":material/folder_open:", url_path="data-room"),
     "seller": st.Page(page_seller, title="Seller Q&A", icon=":material/question_answer:", url_path="seller-qa"),
     "privacy": st.Page(page_privacy, title="Data and privacy", icon=":material/shield_lock:", url_path="privacy"),
+    "team": st.Page(page_team, title="Team and access", icon=":material/group:", url_path="team"),
     "upload": st.Page(page_upload, title="Upload a data room", icon=":material/upload_file:", url_path="upload"),
     "interactions": st.Page(page_interactions, title="Agent interactions", icon=":material/hub:", url_path="interactions"),
     "graphs": st.Page(page_graphs, title="Knowledge and context graphs", icon=":material/share:", url_path="graphs"),
@@ -1359,7 +1582,7 @@ nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"], PAGES["about"]],
     "Ask": [PAGES["ask"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
-    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"]],
+    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"], PAGES["team"]],
     "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
 }, expanded=True)
 with st.sidebar:

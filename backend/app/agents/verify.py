@@ -16,6 +16,8 @@ import re
 from difflib import SequenceMatcher
 from functools import lru_cache
 
+from app.config import deal_cache
+
 from app.vdr.ingest import connect
 
 NUM = re.compile(r"(?<![A-Za-z])[-+]?\d[\d,]*(?:\.\d+)?%?")
@@ -47,7 +49,7 @@ def negations(s: str) -> set[str]:
     return {m.lower() for m in NEG.findall(s or "")}
 
 
-@lru_cache(maxsize=512)
+@deal_cache(maxsize=512)
 def _file_text(file: str) -> list[tuple[int | None, str, str]]:
     with connect() as con:
         rows = con.execute("""SELECT b.page, b.block_id, b.text FROM blocks b JOIN documents d USING (doc_id)

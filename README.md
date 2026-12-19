@@ -244,6 +244,21 @@ Claude; everyone else runs the same agents on their rules, for free. `DAILY_BUDG
 for everyone once the day's recorded cost reaches it, until midnight UTC. The cost record lives on the app's temporary
 disk, so keep a hard spend limit in the Anthropic Console as well.
 
+## Accounts, storage and data handling
+- **Sign-in and firm workspaces.** A firm creates a workspace (optionally gated by `SIGNUP_CODE`); its first member
+  is a partner, who adds colleagues as partner, associate or clean team. Each uploaded deal belongs to one firm and
+  is invisible to everyone else. Each browser session works on its own deal, so two people can review different deals
+  at once. Code: `backend/app/auth.py`; page: **Data room > Team and access** (members, roles, access log).
+- **Judges need no account.** The guest route opens the sample deals; a guest's upload is private to that browser and
+  deleted after `GUEST_RETENTION_HOURS` (24 by default). The judge access code still switches Claude on.
+- **Permanent, encrypted storage.** With the `R2_*` values and `DATA_ENCRYPTION_PASSPHRASE` in Secrets, accounts,
+  uploads, findings, verdicts, interviews, the audit trail, model spend and paused reviews are encrypted on the server
+  and copied to a Cloudflare R2 bucket (EU jurisdiction supported), then restored when a server starts. Code:
+  `backend/app/storage.py`.
+- **Data handling a firm can sign off.** LangSmith traces no longer include document text or answers
+  (`TRACE_DOCUMENT_TEXT` turns that back on for test data); deals follow `RETENTION_DAYS` and are fully deleted on
+  request; the sign-off document is [docs/DATA_HANDLING.md](docs/DATA_HANDLING.md).
+
 ## Impact and accuracy
 
 The **Overview > Impact and accuracy** page answers three questions a buyer of this tool would ask.

@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 from rank_bm25 import BM25Okapi
 
+from app.config import deal_cache
 from app.vdr.acl import DEFAULT_ROLE, allowed
 from app.vdr.ingest import connect
 
@@ -39,7 +40,7 @@ def tokenize(text: str) -> list[str]:
     return _TOKEN.findall(text.lower())
 
 
-@lru_cache(maxsize=1)
+@deal_cache(maxsize=6)
 def _index():
     with connect() as con:
         cols = ["block_id", "doc_id", "seq", "kind", "page", "bbox", "section", "text", "table_rows",

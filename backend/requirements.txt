@@ -40,3 +40,5 @@ httpx>=0.28
 python-multipart>=0.0.9
 streamlit>=1.50
 model2vec>=0.6
+boto3>=1.35
+cryptography>=43

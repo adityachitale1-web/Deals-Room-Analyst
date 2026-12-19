@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextvars
 import hashlib
 from functools import lru_cache
+
+from app.config import deal_cache
 from typing import Any
 
 from app.graphdb.store import get_graph
@@ -27,7 +29,7 @@ from app.vdr.acl import DEFAULT_ROLE
 _belt: contextvars.ContextVar["ToolBelt | None"] = contextvars.ContextVar("belt", default=None)
 
 
-@lru_cache(maxsize=1)
+@deal_cache(maxsize=16)
 def _paths() -> dict[str, str]:
     from app.vdr.ingest import connect
 

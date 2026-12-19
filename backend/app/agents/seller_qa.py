@@ -77,6 +77,9 @@ def file_document(src: Path) -> dict:
     dest = get_settings().uploads_dir / folder / src.name
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(src, dest)
+    from app import storage
+
+    storage.push(dest)
     return {"file": src.name, "folder": folder, "doc_type": doc_type, "path": f"{folder}/{src.name}", "text": text}
 
 
@@ -261,7 +264,13 @@ def load_round(path: Path | None = None) -> dict:
 
 
 def reset_uploads() -> None:
+    from app import storage
+
     shutil.rmtree(get_settings().uploads_dir, ignore_errors=True)
+    try:
+        storage.delete_prefix(get_settings().uploads_dir)
+    except Exception:  # noqa: BLE001
+        pass
     _reindex()
 
 

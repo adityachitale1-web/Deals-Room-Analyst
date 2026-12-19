@@ -7,12 +7,50 @@ narrative text comes from templates instead of an LLM.
 """
 from __future__ import annotations
 
-from functools import lru_cache
+import contextvars
+import threading
+from functools import lru_cache, wraps
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# The deal this request works on. Each browser session (and each review it starts) sets its own, so two users can
+# work on different deals at once; scripts and tests fall back to the pointer file in work_dir.
+_ACTIVE_DEAL_DIR: contextvars.ContextVar[str | None] = contextvars.ContextVar("active_deal_dir", default=None)
+
+
+def set_active_deal_dir(path: str | Path | None) -> None:
+    _ACTIVE_DEAL_DIR.set(str(path) if path else None)
+
+
+def deal_cache(maxsize: int = 8):
+    """Like lru_cache, but keyed by the active deal as well, so one session's deal never leaks into another's."""
+    def deco(fn):
+        cache: dict = {}
+        lock = threading.Lock()
+
+        @wraps(fn)
+        def wrapper(*args):
+            key = (str(get_settings().deal_dir), args)
+            with lock:
+                if key in cache:
+                    return cache[key]
+            val = fn(*args)
+            with lock:
+                if len(cache) >= maxsize:
+                    cache.pop(next(iter(cache)))
+                cache[key] = val
+            return val
+
+        def cache_clear():
+            with lock:
+                cache.clear()
+
+        wrapper.cache_clear = cache_clear
+        return wrapper
+    return deco
 
 
 class Settings(BaseSettings):
@@ -40,6 +78,22 @@ class Settings(BaseSettings):
     neo4j_password: str = ""
     neo4j_database: str = ""  # optional; Aura uses the instance id
 
+    # ---- accounts, storage and data handling
+    signup_code: str = ""            # if set, creating a firm workspace needs this code
+    retention_days: int = 0          # firm deals older than this are deleted automatically; 0 = keep until deleted
+    guest_retention_hours: int = 24  # deals uploaded on the guest route are deleted after this
+    # Permanent storage: an S3-compatible bucket (Cloudflare R2 by default). Files are encrypted before upload.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = ""
+    r2_jurisdiction: str = ""        # "eu" for an EU-jurisdiction bucket, "fedramp" or empty
+    r2_endpoint: str = ""            # any other S3-compatible endpoint (overrides the R2 account URL)
+    data_encryption_passphrase: str = ""
+    # LangSmith traces keep the shape of each run (steps, timing, cost) but not the document text or answers,
+    # unless this is switched on for test data.
+    trace_document_text: bool = False
+
     data_dir: Path = REPO_ROOT / "data"
     work_dir: Path = REPO_ROOT / ".work"  # generated DuckDB files live here (git-ignored)
 
@@ -60,6 +114,9 @@ class Settings(BaseSettings):
     def deal_dir(self) -> Path:
         if self.deal_dir_override:
             return Path(self.deal_dir_override)
+        session = _ACTIVE_DEAL_DIR.get()
+        if session and (Path(session) / "deal.yaml").exists():
+            return Path(session)
         pointer = self.work_dir / "active_deal.txt"
         if pointer.exists():
             p = Path(pointer.read_text().strip())

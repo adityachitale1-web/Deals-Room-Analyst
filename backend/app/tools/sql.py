@@ -10,6 +10,8 @@ import decimal
 import re
 from functools import lru_cache
 
+from app.config import deal_cache
+
 from app.vdr.acl import DEFAULT_ROLE, allowed
 from app.vdr.ingest import connect
 
@@ -34,7 +36,7 @@ def _jsonable(v):
     return v
 
 
-@lru_cache(maxsize=1)
+@deal_cache(maxsize=16)
 def table_sources() -> dict[str, dict]:
     with connect() as con:
         rows = con.execute("""SELECT a.table_name, a.doc_id, a.access, d.file, d.path FROM table_acl a

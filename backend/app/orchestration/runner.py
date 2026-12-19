@@ -11,6 +11,7 @@ from typing import Iterator
 from app.agents.context import set_context
 from app.graphdb.store import get_graph
 from app.memory import episodic, working
+from app.config import get_settings
 from app.memory.store import get_memory, new_id
 from app.orchestration.team import EMITTERS, TEAM_GRAPH
 
@@ -97,6 +98,9 @@ def _stream(run: Run, payload) -> bool:
             else:
                 run.emit({"type": "graph_step", "agent": NODE_AGENT.get(node, node), "node": node})
     _sync_interactions(run.deal_id)
+    from app import storage
+
+    storage.push(get_settings().work_dir / "checkpoints.sqlite")
     return paused
 
 

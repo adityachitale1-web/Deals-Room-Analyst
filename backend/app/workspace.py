@@ -57,6 +57,20 @@ def _deal_root(deal_id: str) -> Path:
     raise KeyError(f"Unknown deal {deal_id}")
 
 
+def _index_fresh(root: Path) -> bool:
+    """The deal's index is newer than every file in its data room, so switching back to it needs no rebuild."""
+    s = get_settings()
+    db = s.deal_work_dir / "vdr.duckdb"
+    if not db.exists():
+        return False
+    built = db.stat().st_mtime
+    newest = max((f.stat().st_mtime for f in root.rglob("*") if f.is_file()), default=0)
+    ups = s.deal_work_dir / "uploads"
+    if ups.exists():
+        newest = max([newest] + [f.stat().st_mtime for f in ups.rglob("*") if f.is_file()])
+    return built >= newest
+
+
 def activate(deal_id: str) -> dict:
     """Make a deal the active one: index its data room, map it, load its meetings."""
     from app.data.meetings import ingest_sample_meetings
@@ -64,13 +78,17 @@ def activate(deal_id: str) -> dict:
     from app.rules import deal, reload
     from app.vdr.ingest import build_vdr
 
+    from app.config import set_active_deal_dir
+
     s = get_settings()
     root = _deal_root(deal_id)
     s.work_dir.mkdir(parents=True, exist_ok=True)
-    (s.work_dir / "active_deal.txt").write_text(str(root))
+    set_active_deal_dir(root)                       # this session's deal
+    (s.work_dir / "active_deal.txt").write_text(str(root))  # default for scripts and new sessions
     reload()
-    build_vdr()
-    reload()  # the mapper has written a fresh deal map; drop anything cached from before it
+    if not _index_fresh(root):
+        build_vdr()
+        reload()  # the mapper has written a fresh deal map; drop anything cached from before it
     d = deal()
     mem = get_memory()
     mem.upsert_deal(d["deal_id"], d["name"], d["target"]["name"], " ".join(str(d.get("mandate", "")).split()))
@@ -170,6 +188,9 @@ def create_deal(profile: dict, files: list[tuple[str, bytes]], meetings: list[tu
     ep = episodic.start(prof["deal_id"], "upload", "upload", f"Load the data room for {name}")
     episodic.finish(ep, "complete", f"Data room uploaded: {len(saved)} files, {len(meetings or [])} meeting transcripts",
                     {"files": len(saved), "meetings": len(meetings or [])}, ["librarian"])
+    from app import storage
+
+    storage.push(root)
     out = {"deal_id": prof["deal_id"], "files": saved, "path": str(root)}
     if activate_now:
         out |= activate(prof["deal_id"])
@@ -194,6 +215,9 @@ def save_overrides(overrides: dict) -> dict:
             d["file"] = ov["file"]
         d.setdefault("columns", {}).update(ov.get("columns") or {})
     p.write_text(yaml.safe_dump(cur, sort_keys=False))
+    from app import storage
+
+    storage.push(p)
     from app.rules import reload
     from app.vdr.ingest import build_vdr
 
@@ -202,7 +226,7 @@ def save_overrides(overrides: dict) -> dict:
     return deal_map()
 
 
-def delete_deal(deal_id: str) -> dict:
+def delete_deal(deal_id: str, who: str = "") -> dict:
     """Delete an uploaded deal and everything derived from it: the uploaded files, the search index, the deal
     memory (findings, memo, Q&A, audit trail, usage, verdicts), both graphs (locally and in Neo4j) and the saved
     LangGraph run state. Sample deals that ship with the app cannot be deleted. A one-line record of the
@@ -232,10 +256,31 @@ def delete_deal(deal_id: str) -> dict:
         pass
     folder = s.work_dir / "deals" / deal_id
     shutil.rmtree(folder, ignore_errors=True)
+    from app import auth, storage
+
+    try:
+        storage.delete_prefix(folder)
+    except Exception:  # noqa: BLE001  the local copy is gone; a failed remote delete is retried by the next purge
+        pass
+    auth.forget_deal(deal_id, who)
     if s.deal_dir.resolve() == Path(info["path"]).resolve() or not folder.exists():
         (s.work_dir / "active_deal.txt").unlink(missing_ok=True)
     rec = {"deal_id": deal_id, "deleted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "rows": purged["rows"], "checkpoints": len(purged["run_ids"]), "files": not folder.exists()}
     with open(s.work_dir / "deletions.log", "a") as fh:
         fh.write(json.dumps(rec) + "\n")
+    storage.push(s.work_dir / "deletions.log")
     return rec
+
+
+def purge_expired() -> list[dict]:
+    """Delete every deal past its retention period (see app.auth.expired_deals). Safe to call on every start."""
+    from app import auth
+
+    out = []
+    for did in auth.expired_deals():
+        try:
+            out.append(delete_deal(did, "retention policy"))
+        except KeyError:
+            auth.forget_deal(did, "retention policy")
+    return out

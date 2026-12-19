@@ -108,6 +108,7 @@ class DealMemory:
         s = get_settings()
         s.work_dir.mkdir(parents=True, exist_ok=True)
         self._con = duckdb.connect(path or str(s.memory_db))
+        self._persist = path is None  # only the server's own store is synced to permanent storage
         self._lock = threading.RLock()
         self._con.execute(_SCHEMA)
 
@@ -130,6 +131,18 @@ class DealMemory:
     def _exec(self, sql: str, params: list | None = None) -> None:
         with self._lock:
             self._con.execute(sql, params or [])
+        if self._persist:
+            from app import storage
+
+            storage.push(get_settings().memory_db)
+
+    def snapshot(self, dest) -> None:
+        """A consistent copy of the database file, for permanent storage."""
+        import shutil
+
+        with self._lock:
+            self._con.execute("CHECKPOINT")
+            shutil.copyfile(get_settings().memory_db, dest)
 
     # ---------- deals ----------
     def upsert_deal(self, deal_id: str, name: str, target: str, mandate: str) -> dict:
