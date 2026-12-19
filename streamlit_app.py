@@ -241,7 +241,7 @@ with st.sidebar:
                    "deal are fictional, written for this demo.")
     _access_box()
     st.caption(f"Graphs: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local store'}** · "
-               f"Model: **{model_label() or 'off (rules only)'}** · Search: **{_search_label()}**")
+               f"Model: **{(model_label() if llm_available() else None) or 'off (rules only)'}** · Search: **{_search_label()}**")
 
 
 # ------------------------------------------------------------------ shared state for every page
