@@ -109,6 +109,19 @@ SCHEMA = {t: {"present": "true|false", "effect": "for change_of_control only: te
 
 
 def _llm(d: dict) -> dict[str, dict]:
+    """Clauses read by the model, reused from an earlier run when the contract's text has not changed."""
+    from app.agents import model_cache
+
+    k = model_cache.key("clauses", d["file"], "\n".join(f"{b['id']}|{b['text']}" for b in d["blocks"]))
+    hit = model_cache.get("clauses", k)
+    if hit is not None:
+        return hit
+    found = _llm_read(d)
+    model_cache.put("clauses", k, found)
+    return found
+
+
+def _llm_read(d: dict) -> dict[str, dict]:
     pieces, cur, size = [], [], 0
     for b in d["blocks"]:
         if cur and size + len(b["text"]) > CHUNK:

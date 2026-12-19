@@ -197,6 +197,40 @@ def create_deal(profile: dict, files: list[tuple[str, bytes]], meetings: list[tu
     return out
 
 
+def add_documents(deal_id: str, files: list[tuple[str, bytes]]) -> dict:
+    """New documents for an existing deal (a later batch from the seller). They go into a dated folder in the data
+    room, the index is rebuilt, and the next review compares against the last one: the model reads only the new or
+    changed text, and the memo says what changed."""
+    from datetime import date
+
+    from app import storage
+
+    info = next((d for d in list_deals() if d["deal_id"] == deal_id), None)
+    if info is None:
+        raise KeyError(f"Unknown deal {deal_id}")
+    if info["sample"]:
+        raise PermissionError("Sample deals are fixed; send documents through Seller Q&A, or upload a new deal.")
+    room = Path(info["path"]) / "dataroom" / f"Added {date.today().isoformat()}"
+    room.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for fname, data in files:
+        if fname.lower().endswith(".zip"):
+            saved += [f"{room.name}/{x}" for x in _unzip(data, room)]
+        elif (rel := _safe_name(Path(fname).name)):
+            (room / rel).write_bytes(data)
+            saved.append(f"{room.name}/{rel}")
+    for csv in list(room.rglob("*.csv")):
+        _csv_to_xlsx(csv)
+    storage.push(room)
+    from app.memory import episodic
+
+    ep = episodic.start(deal_id, "upload", "upload", f"Add {len(saved)} documents to the data room")
+    episodic.finish(ep, "complete", f"{len(saved)} new documents added: " + ", ".join(Path(x).name for x in saved[:8]),
+                    {"files": saved}, ["librarian"])
+    activate(deal_id)  # re-index and re-map with the new files
+    return {"deal_id": deal_id, "added": saved}
+
+
 def deal_map() -> dict:
     from app.vdr.mapper import load_map
 

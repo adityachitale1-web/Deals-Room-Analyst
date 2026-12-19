@@ -119,7 +119,15 @@ def _system(owner: str, known: list[str]) -> str:
 
 
 def _map(owner: str, piece: dict, system: str) -> tuple[list[dict], int]:
-    out = ask_json(system, _render(piece)) or {}
+    from app.agents import model_cache
+
+    text = _render(piece)
+    k = model_cache.key("read", owner, text)
+    out = model_cache.get("read", k)
+    if out is None:  # only new or changed text goes to the model; unchanged pieces reuse the earlier reading
+        out = ask_json(system, text) or {}
+        if out:
+            model_cache.put("read", k, out)
     blocks = {b["id"]: b for b in piece["blocks"]}
     found, lost = [], 0
     for f in (out.get("findings") or [])[:6]:

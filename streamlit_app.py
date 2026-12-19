@@ -13,6 +13,7 @@ agents) and DAILY_BUDGET_USD (default 3; once reached, every agent falls back to
 """
 from __future__ import annotations
 
+import html
 import os
 import sys
 import time
@@ -47,6 +48,7 @@ os.chdir(ROOT / "backend")  # the engine reads backend/.env when present (local 
 import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from app import review_flags, viewer  # noqa: E402
 from app import auth, storage, workspace  # noqa: E402
 from app.config import get_settings, set_active_deal_dir  # noqa: E402
 from app.agents.trace import AGENT_NAMES  # noqa: E402
@@ -474,6 +476,10 @@ def approval_box() -> None:
         if u.get("firm_id") and not auth.is_admin(u):
             st.caption("Only a partner in your firm can approve or send back the memo.")
             return
+        q = review_flags.queue(findings, mem.feedback(DEAL))
+        if q:
+            st.caption(f":orange[{len(q)} findings still need human review] (see the list below). You can approve now, "
+                       "but the memo relies on them.")
         who = f"{u['name']} ({auth.ROLES[u['role']]['label']})" if u.get("firm_id") else "Deal team"
         note = st.text_input("Note for the record (optional)", key="approval_note")
         a, b, _ = st.columns([1, 1, 2])
@@ -557,6 +563,8 @@ def page_home() -> None:
                         "3. Read the results under **Analysis**, see how the agents worked under **How the agents worked**, "
                         "and use **Ask the Analyst** (in the sidebar, or the button at the top right of every page) for follow-up questions.")
         return
+    _review_queue_box()
+    _what_changed_box()
     left, right = st.columns([1.5, 1])
     with left, _section("Top risks by money at stake", "Firm amounts (price and debt-like items) first, then worst cases, "
                         "then risks that can't be priced. Verified by the Red Team, the Guardrails and the Judge."):
@@ -575,6 +583,71 @@ def page_home() -> None:
                            ("dataroom", "Documents and contract clauses")):
             st.page_link(PAGES[key], label=label, icon=PAGES[key].icon)
     _value_strip()
+    _add_documents_box()
+
+
+def _review_queue_box() -> None:
+    q = review_flags.queue(findings, mem.feedback(DEAL))
+    if not q:
+        st.success("**No findings need human review.** Every verified finding rests on recomputed figures or several "
+                   "sources, or a reviewer has agreed with it.", icon=":material/verified:")
+        return
+    with _section(f"Needs human review · {len(q)}", "Findings a person should check before relying on them. Open each, "
+                  "look at the source, and mark Agree to clear it."):
+        for f, a in q[:5]:
+            st.markdown(f"{SEV[f['severity']]} **{f['title']}** · {a['band']} confidence ({a['confidence']:.2f})  \n"
+                        f"<span style='color:#6b6b6b;font-size:0.88em'>{'; '.join(a['reasons'])}</span>", unsafe_allow_html=True)
+        st.page_link(PAGES["findings"], label="Open the findings (turn on 'Only findings that need human review')",
+                     icon=":material/arrow_forward:")
+
+
+def _what_changed_box() -> None:
+    from app.memory import episodic
+
+    cmp = episodic.compare_reviews(DEAL)
+    if not cmp:
+        return
+    dc, reads = cmp["docs"], cmp["model_reads"] or {}
+    if not (dc["new"] or dc["changed"] or dc["removed"] or cmp["new"] or cmp["gone"]):
+        return
+    with _section("What changed since the last review", f"Compared with the review on "
+                  f"{str(cmp['previous']['started_at'])[:16].replace('T', ' ')} UTC."):
+        k = st.columns(4)
+        k[0].metric("Score change", f"{cmp['score_change']:+d}" if cmp["score_change"] is not None else "–", border=True)
+        k[1].metric("New or changed documents", len(dc["new"]) + len(dc["changed"]), border=True)
+        k[2].metric("New findings", len(cmp["new"]), border=True)
+        k[3].metric("No longer raised", len(cmp["gone"]), border=True)
+        if dc["new"] or dc["changed"]:
+            st.markdown("**Documents:** " + "; ".join(f"{d['file']} ({'new' if d in dc['new'] else 'changed'})"
+                                                      for d in (dc["new"] + dc["changed"])[:8]))
+        if cmp["findings_on_new_docs"]:
+            st.markdown("**Findings that rest on them:** " + "; ".join(cmp["findings_on_new_docs"][:8]))
+        if cmp["new"]:
+            st.markdown("**New findings:** " + "; ".join(f["title"] for f in cmp["new"][:8]))
+        if cmp["gone"]:
+            st.markdown("**No longer raised:** " + "; ".join(f["title"] for f in cmp["gone"][:8]))
+        if reads.get("reused") or reads.get("read"):
+            st.caption(f"The model re-read only what was new: {reads.get('read', 0)} passages read fresh, "
+                       f"{reads.get('reused', 0)} reused from the last review at no cost.")
+
+
+def _add_documents_box() -> None:
+    with _section("Add documents to this deal", "A new batch from the seller. The files join the data room in a dated "
+                  "folder, and the next review reads only what's new and reports what changed."):
+        if _is_sample():
+            st.caption("Sample deals are fixed. Send documents through **Seller Q&A**, or upload your own deal under "
+                       "**Data room > Upload a data room**.")
+            return
+        ups = st.file_uploader("New documents (PDF, Word, Excel, CSV or a .zip)", accept_multiple_files=True,
+                               type=["pdf", "docx", "xlsx", "xlsm", "csv", "zip", "txt", "md"], key="add_docs")
+        running = bool(active_run(DEAL)) and not active_run(DEAL).done.is_set()
+        if st.button("Add and review the new documents", type="primary", icon=":material/upload_file:",
+                     disabled=not ups or running):
+            with st.spinner("Adding the files and re-indexing the data room…"):
+                r = workspace.add_documents(DEAL, [(u.name, u.getvalue()) for u in ups])
+            st.toast(f"{len(r['added'])} documents added", icon=":material/check:")
+            start_run(DEAL, role=role)
+            st.rerun()
 
 
 def _value_strip() -> None:
@@ -849,8 +922,16 @@ def page_findings() -> None:
     shown = [x for x in verified if x["severity"] in sevs and (not pick_c or x["category"] in pick_c)
              and (not pick_a or x["owner"] in pick_a)]
     stakes = stake.estimate(verified, px)
-    t, d = st.columns([3, 1.2], vertical_alignment="center")
+    verdicts = review_flags.latest_verdicts(mem.feedback(DEAL))
+    flags = {x["finding_id"]: review_flags.assess(x, verdicts) for x in verified}
+    n_review = sum(1 for x in verified if flags[x["finding_id"]]["review"])
+    t, t2, d = st.columns([1.5, 1.5, 1.2], vertical_alignment="center")
     by_money = t.toggle("Rank by money at stake", help="Firm amounts first, then worst cases, then the rest by severity.")
+    only_review = t2.toggle(f"Only findings that need human review ({n_review})",
+                            help="Model-found findings, single-source findings, low confidence, Judge downgrades, or a reviewer "
+                                 "who disagreed. An Agree verdict clears the flag.")
+    if only_review:
+        shown = [x for x in shown if flags[x["finding_id"]]["review"]]
     d.download_button("Red-flag report (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_red_flags.xlsx",
                       icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     k = st.columns(4)
@@ -867,8 +948,17 @@ def page_findings() -> None:
         for fd in group:
             sk = stakes.get(fd["finding_id"])
             lc = (fd.get("metric") or {}).get("engine") == "LangChain agent"
-            with st.expander((f"{SEV[fd['severity']]} " if by_money else "") + f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])}"
+            fl = flags[fd["finding_id"]]
+            with st.expander((":material/flag: " if fl["review"] else "") + (f"{SEV[fd['severity']]} " if by_money else "")
+                             + f"**{fd['title']}** · {AGENT_NAMES.get(fd['owner'], fd['owner'])} · {fl['band']} confidence"
                              + (f" · {CUR} {sk['amount_m']:,.1f}m {sk['kind']}" if sk else "") + (" · LangChain agent" if lc else "")):
+                fl = flags[fd["finding_id"]]
+                if fl["review"]:
+                    st.warning("**Needs human review.** " + "; ".join(fl["reasons"]) + ". Check the source, then mark "
+                               "Agree below to clear it.", icon=":material/flag:")
+                st.caption(f"Confidence: **{fl['band']}** ({fl['confidence']:.2f}). "
+                           + (f"Cleared by {fl['cleared_by']}. " if fl["cleared_by"] else "")
+                           + (fd.get("status_reason") or ""))
                 if sk:
                     st.caption(f"Money at stake: {CUR} {sk['amount_m']:,.2f}m ({sk['kind']}): {sk['method']}.")
                 if lc:
@@ -878,18 +968,72 @@ def page_findings() -> None:
                 if fd.get("so_what"):
                     st.info(f"**So what:** {fd['so_what']}")
                 _verdict_box(fd)
-                st.caption(f"Check {fd['check_id']} · evidence")
-                for ev in fd.get("evidence") or []:
+                st.caption(f"Check {fd['check_id']} · evidence (press **Open source** to see the exact page or cells)")
+                for i, ev in enumerate(fd.get("evidence") or []):
                     where = " · ".join(str(x) for x in (ev.get("file"), f"p.{ev['page']}" if ev.get("page") else None,
                                                         f"{ev.get('sheet')}!{ev.get('range')}" if ev.get("sheet") else None) if x)
                     if ev.get("type") == "calc":
                         st.code(f"{ev.get('name')}: {ev.get('formula')} = {ev.get('result')}", language=None)
                     elif ev.get("type") == "sql":
                         st.code(ev.get("sql", ""), language="sql")
-                    elif ev.get("quote"):
-                        st.markdown(f"> {ev['quote']}  \n_{where}_")
+                        srcs = [x for x in ev.get("sources") or [] if x.get("file")]
+                        if srcs:
+                            cols = st.columns(min(len(srcs), 4))
+                            for j, src in enumerate(srcs[:4]):
+                                if cols[j].button(f"Open {src['file']}", key=f"os_{fd['finding_id']}_{i}_{j}",
+                                                  icon=":material/open_in_new:", width="stretch"):
+                                    source_dialog({"type": "file", **src})
+                    elif ev.get("quote") or ev.get("sheet"):
+                        a, b = st.columns([5, 1.1], vertical_alignment="center")
+                        a.markdown((f"> {ev['quote']}  \n" if ev.get("quote") else "") + f"_{where}_")
+                        if ev.get("file") and b.button("Open source", key=f"os_{fd['finding_id']}_{i}",
+                                                       icon=":material/open_in_new:", width="stretch"):
+                            source_dialog(ev)
                     elif ev.get("note"):
                         st.caption(f"{ev.get('note')} {where}")
+
+
+
+@st.dialog("Source", width="large")
+def source_dialog(ev: dict) -> None:
+    """Click-through citation: the exact page with the cited lines highlighted, the paragraph in context,
+    or the worksheet window with the cited cells marked. Access rules apply."""
+    name = ev.get("file") or "document"
+    st.markdown(f"**{name}**" + (f" · page {ev['page']}" if ev.get("page") else "")
+                + (f" · {ev['sheet']}!{ev['range']}" if ev.get("sheet") else ""))
+    if not viewer.can_open(ev, role):
+        st.error("This source is restricted to the clean team. Your access level can't open it.", icon=":material/lock:")
+        return
+    path = viewer.resolve(ev)
+    if path is None:
+        st.warning("The source file is no longer in the data room.")
+        return
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        args = (path, ev.get("page") or 1, ev.get("bbox"), ev.get("quote"))
+        st.caption("Highlighted: the cited lines.")
+        st.image(viewer.pdf_page(*args, crop=True), width="stretch")
+        with st.expander("Whole page"):
+            st.image(viewer.pdf_page(*args), width="stretch")
+    elif ext in (".xlsx", ".xlsm") and ev.get("sheet"):
+        w = viewer.sheet_window(ev)
+        if w:
+            df, cited, formulas = w
+            st.caption("Cited cells are highlighted. Row numbers and column letters match the workbook.")
+            st.dataframe(df.style.apply(lambda col: ["background-color:#ffe08a;font-weight:600" if (r, col.name) in cited else ""
+                                                     for r in col.index], axis=0), width="stretch")
+            for a, f in formulas.items():
+                st.caption(f"Formula in {a}: `{f}`")
+    if ext != ".pdf" and not ev.get("sheet"):
+        rows = viewer.passage(ev)
+        if rows:
+            for r in rows:
+                txt = html.escape(r["text"] or "").replace("\n", "<br>")
+                st.markdown(f"<div style='background:#fff3c4;border-left:4px solid #e08a00;padding:6px 10px'>{txt}</div>"
+                            if r["cited"] else f"<div style='color:#666;padding:6px 10px'>{txt}</div>", unsafe_allow_html=True)
+        elif ev.get("quote"):
+            st.markdown(f"> {ev['quote']}")
+    st.download_button("Download the original file", path.read_bytes(), file_name=path.name, icon=":material/download:")
 
 
 VERDICTS = {"agree": "Agree", "disagree": "Disagree", "unsure": "Not sure"}

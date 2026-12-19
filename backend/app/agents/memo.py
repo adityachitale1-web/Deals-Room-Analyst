@@ -219,6 +219,17 @@ def _since_last_review(deal_id: str, verified: list[dict], score) -> list[str]:
         out.append(f"- Score {d['score']} then, {score} now ({score - d['score']:+d}).")
     out.append(f"- {len(new)} new findings" + (": " + "; ".join(new[:6]) if new else "."))
     out.append(f"- {len(gone)} findings no longer raised" + (": " + "; ".join(gone[:6]) if gone else "."))
+    from app.memory.episodic import _documents, doc_changes
+
+    dc = doc_changes(d.get("documents"), _documents())
+    if dc["new"] or dc["changed"] or dc["removed"]:
+        names = [x["file"] for x in dc["new"] + dc["changed"]]
+        out.append(f"- Documents: {len(dc['new'])} new, {len(dc['changed'])} changed, {len(dc['removed'])} removed"
+                   + (f" ({'; '.join(names[:6])})" if names else "") + ".")
+        touched = set(names)
+        on_new = [f["title"] for f in verified if touched & {e.get("file") for e in f.get("evidence") or []}]
+        if on_new:
+            out.append(f"- Findings that rest on the new or changed documents: {'; '.join(on_new[:6])}.")
     return out + [""]
 
 
