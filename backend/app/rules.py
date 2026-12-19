@@ -98,6 +98,8 @@ def _merged(deal_yaml: str, mtime: float) -> dict:
     out["fact_keys"] = {k: v for pk in packs for k, v in (pk.get("fact_keys") or {}).items()} | (prof.get("fact_keys") or {})
     out["claims"] = {kind: [c for pk in packs for c in ((pk.get("claims") or {}).get(kind) or [])]
                      + list(((prof.get("claims") or {}).get(kind)) or []) for kind in ("numeric", "qualitative")}
+    out["document_hints"] = {k: v for pk in packs if pk for k, v in (pk.get("document_hints") or {}).items()} \
+        | (prof.get("document_hints") or {})
     out["checks"] = list(dict.fromkeys(out["checks"]))
     out["pack_names"] = {"deal_type": packs[0].get("name", prof["deal_type"]),
                          "jurisdiction": packs[1].get("name", prof["jurisdiction"]),

@@ -34,7 +34,9 @@ log = logging.getLogger(__name__)
 DOC_TYPES: list[tuple[str, str, str, str]] = [
     # (type, category, label, pattern)
     ("tsa", "Legal", "Transition services agreement", r"transition(al)? services? agreement|\btsa\b"),
-    ("employment_agreement", "HR", "Executive employment agreement", r"employment agreement|executive service agreement|employment contract"),
+    ("employment_agreement", "HR", "Executive employment agreement", r"employment agreement|executive service agreement|employment contract|"
+     r"director'?s service (agreement|contract)|service (agreement|contract)\W{0,4}(-|–|for|with)?\W{0,4}(dr|mr|mrs|ms|mx)\b|"
+     r"service (agreement|contract).{0,40}\b(ceo|cfo|coo|cto|chief executive|chief financial|managing director)\b"),
     ("spa", "Legal", "Transaction agreement (SPA or investment agreement)", r"share purchase agreement|\bspa[_ v\d.-]|sale and purchase agreement|stock purchase agreement|investment agreement|share subscription agreement|subscription and shareholders"),
     ("nda", "Legal", "Non-disclosure agreement", r"non-disclosure|\bnda\b|confidentiality agreement"),
     ("shareholder_loan", "Legal", "Shareholder or related-party loan", r"shareholder loan|related[- ]party loan|loan from (the )?(chairman|founder|shareholder)"),
@@ -44,17 +46,20 @@ DOC_TYPES: list[tuple[str, str, str, str]] = [
     ("licence", "Legal", "Trade or operating licence", r"trade licen[cs]e(?! register)|business licen[cs]e|free zone licen[cs]e|commercial registration|operating licen[cs]e|licensed activities"),
     ("licence_register", "Legal", "Licence register", r"licen[cs]es? register"),
     ("contracts_register", "Legal", "Contracts register", r"contracts? register|contract schedule|contract summary"),
-    ("customer_contract", "Legal", "Customer contract", r"\bmsa\b|master (services|supply) agreement|customer agreement|supply agreement|subscription agreement"),
-    ("supplier_contract", "Legal", "Supplier contract", r"supplier|vendor|maintenance agreement|fleet lease|services agreement|outsourcing"),
+    ("customer_contract", "Legal", "Customer contract", r"\bmsa\b|master (services|supply) agreement|customer agreement|supply agreement|subscription agreement|"
+     r"client agreement|customer contract|provider agreement|payer agreement|framework agreement with"),
+    ("supplier_contract", "Legal", "Supplier contract", r"supplier|vendor|maintenance agreement|fleet lease|services agreement|outsourcing|materials? purchase agreement|purchase of (?:raw )?materials"),
     ("audited_accounts", "Financials", "Audited financial statements", r"audited|independent auditor|auditor'?s report|annual report and accounts"),
-    ("management_accounts", "Financials", "Management accounts", r"management accounts|monthly accounts|management report|flash report"),
-    ("qoe_workbook", "Financials", "Quality of earnings workbook", r"quality of earnings|\bqoe\b|ebitda bridge|ebitda adjustments"),
+    ("management_accounts", "Financials", "Management accounts", r"management accounts|mgmt\.? accounts|mgmt\.? a/cs|monthly accounts|management report|"
+     r"flash report|management information pack|\bmi pack"),
+    ("qoe_workbook", "Financials", "Quality of earnings workbook", r"quality of earnings|\bqoe\b|ebitda bridge|ebitda adjustments|adjusted ebitda bridge|add-?backs|normali[sz]ed ebitda|ebitda normali[sz]ation"),
     ("general_ledger", "Financials", "General ledger or trial balance", r"general ledger|nominal ledger|trial balance|\bgl\b|\bledger\b"),
     ("cim", "Commercial", "Information memorandum or management presentation", r"information memorandum|\bcim\b|management presentation|investor presentation|teaser|pitch deck"),
     ("cohort", "Commercial", "Customer cohort or retention data", r"cohort|retention|net revenue retention|\bnrr\b"),
     ("pipeline", "Commercial", "Sales pipeline", r"pipeline|opportunit"),
     ("market_benchmarks", "Commercial", "Market and peer benchmarks", r"benchmark|market data|comparables|peer"),
-    ("customer_list", "Commercial", "Customer list with revenue", r"customer|client"),
+    ("customer_list", "Commercial", "Customer list with revenue", r"customer|client|payer mix|payor mix|revenue by (payer|payor|commissioner|insurer)|"
+     r"commissioner|income by (payer|source)"),
     ("tax_paper", "Tax", "Tax position or filing", r"tax position|tax memo|tax opinion|tax return|corporat(e|ion) tax|\bvat\b|tax computation|r&d (tax )?(credit|claim)|\brdec\b"),
     ("employee_roster", "HR", "Employee roster or census", r"roster|employee list|employee census|payroll|staff list"),
     ("headcount_summary", "HR", "Headcount summary", r"headcount"),
@@ -72,7 +77,7 @@ DOC_TYPES: list[tuple[str, str, str, str]] = [
     ("covenant_compliance", "Financials", "Covenant compliance certificate", r"compliance certificate|covenant (test|compliance|headroom)"),
     ("restructuring", "Legal", "Restructuring or creditor document", r"restructuring|standstill|forbearance|waiver letter|creditor|insolvency|administration order"),
     ("public_filing", "Corporate", "Public filing or offer document", r"10-k|10-q|annual report|interim results|offer document|scheme document|rule 2\.7|prospectus|takeover"),
-    ("business_plan", "Financials", "Business plan, budget or cash forecast", r"business plan|budget|13[- ]week|cash flow forecast|financial model|\blbo model"),
+    ("business_plan", "Financials", "Business plan, budget or cash forecast", r"business plan|budget|13[- ]week|cash flow forecast|financial model|\blbo model|(?:five|5|three|3)[- ]year (?:projections?|plan|forecast)|financial projections"),
     ("environmental", "Legal", "Environmental, health and safety report", r"environmental|phase (i|1|ii|2) (esa|report)|\behs\b|health and safety"),
     ("permit", "Legal", "Regulatory permit, accreditation or inspection rating", r"permit|accreditation|cqc|inspection rating|iso 9001|certification|registration certificate"),
     ("group_structure", "Corporate", "Group structure", r"group structure|legal structure|structure chart|org(anisation|anization)? chart|ownership structure|cap(italisation|italization)? table"),
@@ -90,15 +95,16 @@ DATASET_LABELS = {"customers": "Customer list", "cohort": "Customer cohorts", "l
                   "headcount": "Headcount summary", "licences": "Licence register", "contracts": "Contract register"}
 DATASETS: dict[str, dict] = {
     "customers": {"from": ["customer_list"], "fields": {
-        "customer": {"p": r"^(customer|client|account)(_?name)?$|customer_name|client_name|account_name"},
+        "customer": {"p": r"^(customer|client|account|payer|payor|commissioner|insurer)(_?name)?$|customer_name|client_name|account_name|"
+                     r"^(payer|payor)_|^payer_commissioner$|commissioner|counterparty"},
         "customer_id": {"p": r"customer_id|client_id|account_id|^id$"},
         "segment": {"p": r"segment|industry|vertical|sector"},
         "region": {"p": r"emirate|region|country|state|territory"},
         "billing_entity": {"p": r"billing_entity|contracting_entity|billed_by|legal_entity|^entity$"},
         "location": {"p": r"customer_location|location|onshore|mainland"},
-        "revenue": {"p": r"revenue|sales|turnover|(^|_)arr(_|$)|billings", "money": True, "by_year": True},
-        "account_manager": {"p": r"account_manager|relationship_manager|owner|(^|_)kam(_|$)|sales_rep|(^|_)csm(_|$)|customer_success"},
-        "contract_end": {"p": r"contract_end|end_date|expiry|renewal_date"},
+        "revenue": {"p": r"revenue|sales|turnover|(^|_)arr(_|$)|billings|income|fees", "money": True, "by_year": True},
+        "account_manager": {"p": r"account_manager|relationship_manager|relationship_lead|relationship_owner|owner|(^|_)kam(_|$)|sales_rep|(^|_)csm(_|$)|customer_success"},
+        "contract_end": {"p": r"contract_end|end_date|expiry|renewal_date|agreement_end|term_end"},
     }},
     "cohort": {"from": ["cohort"], "fields": {
         "customer": {"p": r"customer|client|account"},
@@ -108,7 +114,7 @@ DATASETS: dict[str, dict] = {
     "ledger": {"from": ["general_ledger"], "fields": {
         "period": {"p": r"month|period|date"},
         "entity": {"p": r"entity|company"},
-        "category": {"p": r"^category$|account_type|account_group|account_class|line_item|fs_line|class|(^|_)group$"},
+        "category": {"p": r"^category$|account_type|account_group|account_class|line_item|fs_line|class|(^|_)group$|heading|p_l_line|statement_line"},
         "subcategory": {"p": r"subcategory|sub_category|account(_name)?$|description|nominal"},
         "location": {"p": r"customer_location|location|channel"},
         "amount": {"p": r"amount|value|balance|net", "money": True},
@@ -192,20 +198,41 @@ def _scale(col: str, values: list) -> float:
     return 1.0
 
 
+EITHER_KIND = {"qoe_workbook", "management_accounts", "business_plan", "tax_paper"}  # as a document or a workbook
+CUSTOMER_COL = r"customer|client|account|payer|payor|commissioner|insurer|scheme|counterparty|buyer|member"
+REVENUE_COL = r"revenue|sales|arr|turnover|income|fees|billings?"
+
+
+def _type_patterns() -> list[tuple[str, str]]:
+    """The built-in document types, preceded by the open deal's sector vocabulary (packs: `document_hints`)."""
+    try:
+        from app.rules import deal
+
+        hints = [(t, pat) for t, pat in (deal().get("document_hints") or {}).items() if t in TYPE_LABEL]
+    except Exception:  # noqa: BLE001  (no deal open, e.g. in a unit test)
+        hints = []
+    return hints + [(t, pat) for t, _, _, pat in DOC_TYPES]
+
+
 def classify(file: str, title: str, head: str, kind: str, columns: list[str] | None = None) -> str | None:
-    text = f"{Path(file).stem.replace('_', ' ')} {title} {head[:1500]}".lower()
-    for t, _, _, pat in DOC_TYPES:
-        if kind == "xlsx" and t not in SPREADSHEET_TYPES:
+    """The document type whose vocabulary best fits the file. A match in the file name counts most, then the title,
+    then the first page, so a board minute that mentions a regulator stays board minutes. Ties keep the list order."""
+    name = Path(file).stem.replace("_", " ").lower()
+    ttl, body = (title or "").lower(), (head or "")[:1500].lower()
+    best, best_score = None, 0
+    for t, pat in _type_patterns():
+        if kind == "xlsx" and t not in SPREADSHEET_TYPES | EITHER_KIND:
             continue
-        if kind != "xlsx" and t in SPREADSHEET_TYPES and t not in ("qoe_workbook",):
+        if kind != "xlsx" and t in SPREADSHEET_TYPES and t not in EITHER_KIND:
             continue
-        # A spreadsheet is a customer list only if it has a customer column and a revenue column.
-        if t == "customer_list" and not (columns and any(re.search(r"customer|client|account", c) for c in columns)
-                                         and any(re.search(r"revenue|sales|arr|turnover", c) for c in columns)):
+        # A spreadsheet is a customer list only if it has a customer (or payer) column and a revenue (or income) column.
+        if t == "customer_list" and not (columns and any(re.search(CUSTOMER_COL, c) for c in columns)
+                                         and any(re.search(REVENUE_COL, c) for c in columns)):
             continue
-        if re.search(pat, text):
-            return t
-    return None
+        score = 4 * bool(re.search(pat, name)) + 2 * bool(ttl and re.search(pat, ttl)) + bool(re.search(pat, body))
+        if score > best_score:
+            best, best_score = t, score
+    return best
 
 
 def _llm_classify(file: str, title: str, head: str) -> str | None:

@@ -27,9 +27,16 @@ from app.tools.calc import calc
 
 AGENT = "deal_lead"
 PENALTY = {"High": 5.0, "Medium": 2.0, "Low": 0.75}
+GAP_PENALTY = 3.0        # per core area that could not be assessed ("not found in the data room")
+GAPS_FOR_NO_VIEW = 4     # this many unassessed areas: no recommendation on price
+NO_VIEW_CAP = 60
+CLAIM_PENALTY = 3.0      # per seller claim contradicted by the data room
+HIGHS_FOR_CONDITIONS = 2  # verified High risks that rule out an unconditional Proceed
 CATEGORIES = list(CATEGORY.values())
 SEV = {"High": 0, "Medium": 1, "Low": 2}
-def score_deal(findings: list[dict]) -> tuple[int, dict, str]:
+def score_deal(findings: list[dict], contradicted: int = 0) -> tuple[int, dict, str]:
+    """`contradicted`: seller claims the data contradicts. Each one costs CLAIM_PENALTY, because a seller who
+    overstates one number puts every other unverified number in doubt."""
     verified = [f for f in findings if f["status"] == "verified"]
     pen = {c: 0.0 for c in CATEGORIES}
     total = 100.0
@@ -40,9 +47,21 @@ def score_deal(findings: list[dict]) -> tuple[int, dict, str]:
             p = PENALTY.get(f["severity"], 2) * f["confidence"]
             total -= p
             pen[f["category"]] = pen.get(f["category"], 0) + p
+    # Missing evidence is not good news: each core area the team could not assess lowers the score, and with
+    # several such gaps the team withholds a view on the price instead of recommending to proceed.
+    gaps = [f for f in verified if f["kind"] == "gap" and f["title"].startswith("Not found in VDR")]
+    total -= GAP_PENALTY * len(gaps) + CLAIM_PENALTY * contradicted
     score = int(max(0, min(100, round(total))))
+    if len(gaps) >= GAPS_FOR_NO_VIEW:
+        score = min(score, NO_VIEW_CAP)
     breakdown = {c: int(max(0, round(100 - 3 * p))) for c, p in pen.items()}
-    rec = "Proceed" if score >= 70 else "Proceed with conditions" if score >= 40 else "Do not proceed at the current price"
+    if len(gaps) >= GAPS_FOR_NO_VIEW:
+        rec = "Not enough evidence yet: get the missing documents before taking a view on price"
+    else:
+        rec = "Proceed" if score >= 70 else "Proceed with conditions" if score >= 40 else "Do not proceed at the current price"
+        # Several verified High risks never add up to a plain "Proceed", whatever the arithmetic says.
+        if rec == "Proceed" and sum(1 for f in verified if f["kind"] == "risk" and f["severity"] == "High") >= HIGHS_FOR_CONDITIONS:
+            rec = "Proceed with conditions"
     return score, breakdown, rec
 
 
@@ -214,7 +233,8 @@ def write_memo(deal_id: str, run_id: str, triage: dict | None = None) -> dict:
     triage = triage or _last_triage(deal_id) or {}
     findings = [f for f in mem.findings(deal_id) if f["run_id"] == run_id]
     _questions(deal_id, run_id, findings)
-    score, breakdown, rec = score_deal(findings)
+    contradicted = len({d.get("key") or d.get("label") for d in mem.discrepancies(deal_id) if d.get("status") not in ("closed", "resolved")})
+    score, breakdown, rec = score_deal(findings, contradicted)
     verified = [f for f in findings if f["status"] == "verified"]
     risks = sorted([f for f in verified if f["kind"] == "risk"], key=lambda f: (SEV[f["severity"]], -f["confidence"]))
     local_ids = set(rules().get("checks") or [])

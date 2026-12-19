@@ -48,8 +48,9 @@ TYPES: dict[str, tuple[str, str]] = {
                                        r"liability .{0,60}(?:shall not exceed|is limited to|capped at)"),
     "uncapped_indemnity": ("Uncapped indemnity", r"uncapped|not subject to any (?:limitation|cap)|unlimited liability"),
     "exclusivity": ("Exclusivity", r"exclusiv(?!e jurisdiction)|shall not (?:provide|supply|sell|license)\b.{0,60}\b(?:to )?any competitor|"
-                                   r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer"),
-    "mfn": ("Most-favoured-customer pricing", r"most favou?red|no less favourable"),
+                                   r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer|"
+                                   r"(?:purchas|buy|sourc|procur|obtain|order)\w*\b.{0,80}\b(?:solely|exclusively) from|sole (?:and exclusive )?(?:supplier|provider|source)"),
+    "mfn": ("Most-favoured-customer pricing", r"most favou?red|no less favou?rable"),
     "auto_renewal": ("Auto-renewal", r"renew(?:s|ed)? automatically|automatically renew|auto-renew"),
     "governing_law": ("Governing law", r"govern(?:ed|ing) (?:by )?(?:the )?laws?"),
     "term": ("Term and expiry", r"\b(?:initial )?term of\b|\bexpir(?:es|y)\b|\bcommenc\w+ on\b"),

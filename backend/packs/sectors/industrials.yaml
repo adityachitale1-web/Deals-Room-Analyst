@@ -17,3 +17,5 @@ focus_areas:
   - [financial, "Split capex into maintenance and growth and compare maintenance capex with depreciation", "Maintenance capex below depreciation means the seller is running the plant down."]
   - [legal, "Check environmental permits, contamination reports and health and safety incidents", "Environmental clean-up liabilities can exceed the purchase price."]
   - [commercial, "Test whether customer contracts let the company pass raw-material and energy price rises on", "Without pass-through, input price swings hit margin directly."]
+document_hints:
+  customer_contract: "long[- ]term supply agreement|purchase agreement with|offtake agreement|framework supply agreement"

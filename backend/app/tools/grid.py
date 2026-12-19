@@ -86,6 +86,28 @@ def header(file: str, sheet: str, before_row: int) -> dict[int, str]:
     return {}
 
 
+def column(file: str, pattern: str) -> tuple[str, str, list[tuple[float, str]]] | None:
+    """A column whose header cell matches `pattern`: (sheet, header address, [(value, address)] below it).
+
+    For tables laid out with years down the rows and measures across, where the label sits in a header cell.
+    """
+    rx = re.compile(pattern, re.I)
+    grid_ = _rows(file)
+    for (sheet, r), cells in sorted(grid_.items()):
+        for c, n, a, f, v in cells:
+            if n is None and v and rx.search(str(v)):
+                vals = []
+                for (s2, r2), cells2 in sorted(grid_.items()):
+                    if s2 != sheet or r2 <= r:
+                        continue
+                    hit = next((x for x in cells2 if x[0] == c), None)
+                    if hit and hit[1] is not None:
+                        vals.append((hit[1], hit[2]))
+                if vals:
+                    return sheet, a, vals
+    return None
+
+
 def span(r: Row, cols: list[int] | None = None) -> str:
     cols = cols or [c for c, *_ in r.values]
     return f"{_col_letter(min(cols + [r.label_col]))}{r.row}:{_col_letter(max(cols))}{r.row}"
@@ -105,29 +127,38 @@ class Bridge:
         return f"{_col_letter(self.start.label_col)}{self.start.row}:{_col_letter(self.amount_col + 2)}{last}"
 
 
+NO_SUPPORT = re.compile(r"^\s*(none|n/?a|nil|no|-+|–|—|tbc|tbd|pending|to follow|not (?:yet )?(?:available|provided)|management (?:view|estimate|projection))\s*\.?$", re.I)
+
+
 def ebitda_bridge(file: str) -> Bridge | None:
-    """The add-backs between reported and adjusted EBITDA, with whether each cites support."""
+    """The add-backs between reported and adjusted EBITDA, with whether each cites support.
+
+    A workbook can show reported EBITDA more than once (a summary sheet and the bridge itself),
+    so every candidate start row is tried and the first one followed by add-back rows wins.
+    """
     rs = rows(file)
-    start = next((r for r in rs if re.search(r"(reported|statutory|audited|unadjusted) ebitda|^ebitda$", r.label, re.I)
-                  and r.numbers and any(re.search(r"add|adjust|normali", x.label, re.I) for x in rs if x.sheet == r.sheet and x.row > r.row)), None)
-    if not start:
-        return None
-    amount_col = start.numbers[0][0]
-    same = sorted([r for r in rs if r.sheet == start.sheet and r.row > start.row], key=lambda r: r.row)
-    end = next((r for r in same if re.search(r"adjusted ebitda|normali[sz]ed ebitda|pro forma ebitda", r.label, re.I)), None)
-    head = header(file, start.sheet, start.row)
-    support_col = next((c for c, t in head.items() if re.search(r"support|reference|evidence|source|basis|backup", t, re.I)), None)
-    cat_col = next((c for c, t in head.items() if re.search(r"categor|type|nature|class", t, re.I)), None)
-    items = []
-    for r in same:
-        if end and r.row >= end.row:
-            break
-        amt = r.num_at(amount_col)
-        if amt is None or TOTAL.search(r.label):
-            continue
-        sup = bool(r.text_at(support_col)) if support_col else False
-        items.append((r.label, amt, sup, r.text_at(cat_col) if cat_col else None, r))
-    return Bridge(start.sheet, start, end, amount_col, items) if items else None
+    starts = [r for r in rs if re.search(r"(reported|statutory|audited|unadjusted) ebitda|^ebitda$", r.label, re.I)
+              and r.numbers and any(re.search(r"add|adjust|normali", x.label, re.I) for x in rs if x.sheet == r.sheet and x.row > r.row)]
+    for start in starts:
+        amount_col = start.numbers[0][0]
+        same = sorted([r for r in rs if r.sheet == start.sheet and r.row > start.row], key=lambda r: r.row)
+        end = next((r for r in same if re.search(r"adjusted ebitda|normali[sz]ed ebitda|pro forma ebitda", r.label, re.I)), None)
+        head = header(file, start.sheet, start.row)
+        support_col = next((c for c, t in head.items() if re.search(r"support|reference|evidence|source|basis|backup", t, re.I)), None)
+        cat_col = next((c for c, t in head.items() if re.search(r"categor|type|nature|class", t, re.I)), None)
+        items = []
+        for r in same:
+            if end and r.row >= end.row:
+                break
+            amt = r.num_at(amount_col)
+            if amt is None or TOTAL.search(r.label):
+                continue
+            txt = r.text_at(support_col) if support_col else None
+            sup = bool(txt) and not NO_SUPPORT.match(str(txt))
+            items.append((r.label, amt, sup, r.text_at(cat_col) if cat_col else None, r))
+        if items:
+            return Bridge(start.sheet, start, end, amount_col, items)
+    return None
 
 
 def series(file: str, label: str, sheet: str | None = None) -> list[tuple[str, float, str]]:

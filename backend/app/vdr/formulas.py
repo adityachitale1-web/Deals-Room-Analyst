@@ -18,8 +18,10 @@ import openpyxl
 from openpyxl.formula.translate import Translator
 from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
 
-REF = re.compile(r"(?:(?P<sheet>[A-Za-z_][A-Za-z0-9_]*)!)?\$?(?P<col>[A-Z]{1,3})\$?(?P<row>\d+)")
-RANGE = re.compile(r"(?:(?P<sheet>[A-Za-z_][A-Za-z0-9_]*)!)?(?P<a>\$?[A-Z]{1,3}\$?\d+):(?P<b>\$?[A-Z]{1,3}\$?\d+)")
+# A sheet prefix is either bare (Sheet1!A1) or quoted when the name has spaces ('Adj EBITDA'!A1).
+_SHEET = r"(?:'(?P<qsheet>[^']+)'|(?P<sheet>[A-Za-z_][A-Za-z0-9_.]*))!"
+REF = re.compile(r"(?:" + _SHEET + r")?\$?(?P<col>[A-Z]{1,3})\$?(?P<row>\d+)")
+RANGE = re.compile(r"(?:" + _SHEET + r")?(?P<a>\$?[A-Z]{1,3}\$?\d+):(?P<b>\$?[A-Z]{1,3}\$?\d+)")
 
 
 @dataclass
@@ -82,12 +84,12 @@ class Workbook:
         expr = formula.lstrip("=")
 
         def rng(m: re.Match) -> str:
-            return repr(self._range_values(m.group("sheet") or sheet, m.group("a"), m.group("b")))
+            return repr(self._range_values(m.group("qsheet") or m.group("sheet") or sheet, m.group("a"), m.group("b")))
 
         expr = RANGE.sub(rng, expr)
 
         def ref(m: re.Match) -> str:
-            v = self.value(m.group("sheet") or sheet, f"{m.group('col')}{m.group('row')}")
+            v = self.value(m.group("qsheet") or m.group("sheet") or sheet, f"{m.group('col')}{m.group('row')}")
             return repr(v if isinstance(v, (int, float)) else 0)
 
         expr = REF.sub(ref, expr)

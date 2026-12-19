@@ -144,6 +144,11 @@ def workbooks() -> list[str]:
     return files_of("qoe_workbook") + [f for f in files_of("management_accounts") if f.lower().endswith(".xlsx")]
 
 
+def _forecast_books() -> list[str]:
+    """Workbooks that may hold the seller's forecast: the QoE and management workbooks, then any business plan."""
+    return workbooks() + [f for f in files_of("business_plan") if f.lower().endswith((".xlsx", ".xlsm"))]
+
+
 @dataclass
 class Check:
     id: str
@@ -166,10 +171,23 @@ class Check:
 
 # ================================================================= FINANCIAL & QoE
 
+def _ledger_revenue() -> tuple[dict | None, float | None]:
+    if not has("ledger", "category", "amount"):
+        return None, None
+    led = ev_sql("SELECT ROUND(SUM(amount),2) AS revenue FROM std_ledger WHERE regexp_matches(lower(category), 'revenue|sales|turnover|income') "
+                 "AND NOT regexp_matches(lower(category), 'cost|cogs|expense|other income|finance|interest')", "Revenue in the general ledger")
+    v = led["rows"][0][0] if led["rows"] else None
+    return (led, abs(v)) if v else (None, None)   # ledgers often book revenue as a credit (negative)
+
+
 def f_rev_trend():
     p, c = years()
     if not has("customers", "revenue_current", "revenue_prior"):
-        return gap("revenue by customer for two years", "customer list with revenue for the last two years")
+        out = gap("revenue by customer for two years", "customer list with revenue for the last two years")
+        led, v = _ledger_revenue()
+        if led:   # the seller's revenue claim can still be tested against the books
+            out["facts"] = facts(fact("revenue_m", v, src(led), "general ledger"))
+        return out
     e = ev_sql("""SELECT ROUND(SUM(revenue_prior),1) AS prior_year, ROUND(SUM(revenue_current),1) AS latest_year
                   FROM std_customers""", f"Revenue {fy(p)} and {fy(c)}, customer list")
     a, b = e["rows"][0]
@@ -177,7 +195,7 @@ def f_rev_trend():
     ev = [e, g]
     tie = ""
     if has("ledger", "category", "amount"):
-        led = ev_sql("SELECT ROUND(SUM(amount),1) AS revenue FROM std_ledger WHERE regexp_matches(lower(category), 'revenue|sales|turnover') AND NOT regexp_matches(lower(category), 'cost|cogs|expense')",
+        led = ev_sql("SELECT ROUND(SUM(amount),1) AS revenue FROM std_ledger WHERE regexp_matches(lower(category), 'revenue|sales|turnover|income') AND NOT regexp_matches(lower(category), 'cost|cogs|expense|other income|finance|interest')",
                      f"{fy(c)} revenue in the general ledger")
         if led["rows"] and led["rows"][0][0] is not None:
             ev.append(led)
@@ -188,7 +206,8 @@ def f_rev_trend():
             "claim": f"Revenue moved from {money(a)} in {fy(p)} to {money(b)} in {fy(c)} ({g['result']:+g}%).{tie}",
             "so_what": "Growth supports the equity story only if the quality of the earnings behind it holds up.",
             "metric": {"growth_pct": g["result"], "revenue_m": b}, "evidence": ev,
-            "facts": facts(fact("arr_m", b, src(e), "customer list"))}
+            "facts": facts(fact("arr_m", b, src(e), "customer list"),
+                           fact("revenue_m", abs(led["rows"][0][0]), src(led), "general ledger") if tie else fact("revenue_m", b, src(e), "customer list"))}
 
 
 RECURRING = r"contribution|fine|penalt|levy|levies|recurring"
@@ -360,6 +379,18 @@ def f_debt():
 def f_related_party():
     rp = _related_lease()
     rp_ev, loan = line_amount(["audited_accounts"], RP_LBL, "Related-party loan")
+    if not rp:  # no lease in the room: the accounts' related-party note may still disclose one
+        note = find_in(["audited_accounts", "management_accounts", "cim"],
+                       r"leases?\b.{0,160}\b(?:related party|owned by (?:the|its|a) (?:chief|ceo|founder|director|chair|shareholder|owner))"
+                       r"|related party.{0,160}\bleases?\b", "Accounts: related-party lease")
+        if note:
+            rent = money_after(note["quote"], r"rent of")
+            mk = ev_doc(note["file"], r"market rent", "Accounts: market rent for the related-party property")
+            mkt = money_after(mk["quote"], r"market rent[^.]{0,80}?at") if mk else None
+            rp = {"rel": note, "lease": note, "rent": rent, "sqm": None, "bench": mk}
+            if rent and mkt and rent > mkt:
+                rp["gap"] = calc("total", values=[mkt, -rent])
+                rp["market"] = {"result": mkt}
     if not rp and not loan:
         return None
     ev = [x for x in [(rp or {}).get("rel"), (rp or {}).get("lease"), (rp or {}).get("bench"), (rp or {}).get("market"),
@@ -369,7 +400,12 @@ def f_related_party():
     if coc:
         ev.append(coc)
     lines, metric = [], {"shareholder_loan_m": loan or 0}
-    if rp and rp.get("gap"):
+    if rp and rp.get("gap") and not rp.get("sqm"):
+        g = rp["gap"]["result"]
+        lines.append(f"The accounts disclose a property leased from a related party at {money(rp['rent'])} a year against a market rent of "
+                     f"about {money(rp['market']['result'])}: {money(abs(g))} a year {'below' if g > 0 else 'above'} market.")
+        metric |= {"lease_rent_m": rp["rent"], "market_rent_m": rp["market"]["result"], "rent_gap_m": g}
+    elif rp and rp.get("gap"):
         lines.append(f"A property ({rp['sqm']:,.0f} sqm) is leased from a related party at {money(rp['rent'])} a year; market rent "
                      f"is about {money(rp['market']['result'])}, {money(rp['gap']['result'])} more.")
         metric |= {"lease_rent_m": rp["rent"], "market_rent_m": rp["market"]["result"], "rent_gap_m": rp["gap"]["result"]}
@@ -527,11 +563,12 @@ def f_ct_corroborate(_):
 
 CLAUSE_TYPES = {
     "change_of_control": ("change of control terminate consent", r"change of control|change in control"),
-    "mfn": ("rates no less favourable than other customer", r"most favou?red|no less favourable"),
+    "mfn": ("rates no less favourable than other customer", r"most favou?red|no less favou?rable"),
     "uncapped_indemnity": ("indemnity uncapped not apply limitation", r"uncapped|not subject to any (limitation|cap)|unlimited liability"),
     "exclusivity": ("exclusive provider shall not provide competitor",
                     r"exclusiv(?!e jurisdiction)|shall not (?:provide|supply|sell|license)\b.{0,60}\b(?:to )?any competitor|"
-                    r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer"),
+                    r"not (?:to )?(?:provide|supply|sell) .{0,60}competitors? of the customer|"
+                    r"(?:purchas|buy|sourc|procur|obtain|order)\w*\b.{0,80}\b(?:solely|exclusively) from|sole (?:and exclusive )?(?:supplier|provider|source)"),
     "auto_renewal": ("renews automatically notice of non-renewal", r"renew(s|ed)? automatically|automatically renew|auto-renew"),
 }
 CONTRACT_TYPES = ["customer_contract", "supplier_contract", "lease", "debt_agreement", "shareholder_loan",
@@ -603,8 +640,10 @@ def l_exec_coc():
     if not hit:
         return None
     months = num(hit, r"(\d+) months")
-    single = bool(re.search(r"whether or not|regardless|single[- ]trigger|on (?:a|the) change of control,? (?:the|he|she)", hit["quote"], re.I)) \
-        and not re.search(r"terminat|good reason|double", hit["quote"], re.I)
+    q = hit["quote"]
+    single = bool(re.search(r"whether or not|regardless|single[- ]trigger", q, re.I)) or (
+        bool(re.search(r"on (?:a|the) change (?:of|in) control,? (?:the|he|she)", q, re.I))
+        and not re.search(r"terminat|good reason|double", q, re.I))
     who = counterparty(hit["file"])
     return {"title": f"{'Single-trigger c' if single else 'C'}hange-of-control payout for {who}", "kind": "risk",
             "severity": "Medium" if single else "Low",
@@ -847,7 +886,9 @@ def c_top_renewal():
     if not lapsed and not soon:
         return None
     return {"title": f"{len(lapsed)} of the top 10 customers are past their contract end date" if lapsed
-            else f"{len(soon)} of the top 10 contracts end within 12 months", "kind": "risk", "severity": "High" if lapsed else "Medium",
+            else f"{len(soon)} of the top 10 contracts end within 12 months",
+            # Lapsed paper is a risk; a renewal falling due within the year is routine (annual terms) and only noted.
+            "kind": "risk" if lapsed else "observation", "severity": "High" if lapsed else "Low",
             "claim": (f"{len(lapsed)} of the 10 largest customers ({', '.join(lapsed)}) show a contract end date that has passed. " if lapsed else "")
                      + (f"{len(soon)} more end within 12 months ({', '.join(soon)})." if soon else ""),
             "so_what": "Customers on expired paper can leave easily; ask for the signed renewals.",
@@ -887,7 +928,7 @@ def f_tax_rate():
     main = r.get("main_rate_pct", r.get("standard_rate_pct"))
     if main is None:
         return None
-    for wb in workbooks():
+    for wb in _forecast_books():
         row = grid.find_row(wb, r"tax rate")
         if not row:
             continue
@@ -928,6 +969,23 @@ def f_tax_rate():
                 "so_what": "Under-forecast tax overstates the after-tax cash flows the valuation is built on.",
                 "metric": {"applied_rate_pct": low[0][1], "statutory_rate_pct": main, "tax_gap_m": tot["result"]},
                 "evidence": [x for x in ev if x]}
+    for wb in _forecast_books():  # years down the rows, measures across: the rate sits in a column
+        col = grid.column(wb, r"tax rate")
+        if not col:
+            continue
+        sheet, addr, vals = col
+        applied = [(v * 100 if v <= 1 else v, a) for v, a in vals]
+        low = [(v, a) for v, a in applied if v < main - 0.01]
+        if not low:
+            continue
+        first, last = low[0][1], low[-1][1]
+        return {"title": f"Forecast applies {low[0][0]:g}% tax where the rate is {main:g}%",
+                "kind": "risk", "severity": "Medium",
+                "claim": f"The model applies a tax rate of {low[0][0]:g}% in {len(low)} forecast years. {rules()['name']} "
+                         f"corporate tax is {main:g}% before any state or local tax.",
+                "so_what": "Under-forecast tax overstates the after-tax cash flows the valuation is built on.",
+                "metric": {"applied_rate_pct": low[0][0], "statutory_rate_pct": main},
+                "evidence": [x for x in [ev_cells(wb, sheet, f"{first}:{last}", "Forecast: tax rate applied"), rule_ref("corporate_tax")] if x]}
     return None
 
 

@@ -42,6 +42,7 @@ request_list:
 fact_keys:
   top10_customer_share_pct: {label: "Top 10 customer share of revenue", unit: "%", tol: [2, 0], severity: High}
   largest_customer_pct: {label: "Largest customer share of revenue", unit: "%", tol: [2, 0], severity: High}
+  revenue_m: {label: "Revenue (latest year)", unit: "{cur} m", tol: [0.3, 0.015], severity: Medium}
   adjusted_ebitda_m: {label: "Adjusted EBITDA", unit: "{cur} m", tol: [1, 0.01], severity: High}
   net_debt_m: {label: "Net debt incl. debt-like items", unit: "{cur} m", tol: [1, 0], severity: High}
   max_top20_contraction_pct: {label: "Largest revenue decline of a top-20 customer", unit: "%", tol: [5, 0], severity: High}
@@ -51,12 +52,14 @@ fact_keys:
 # meeting transcripts. Group 1 of `pattern` is the number. Patterns are written for any company.
 claims:
   numeric:
+    - {id: revenue, in: [cim], meetings: "revenue last year turnover", key: revenue_m, target: F-REV-TREND,
+       pattern: "(?:revenue|turnover|sales)\\s*(?:of|was|is|reached|at|came to|grew to|rose to|stood at|:|=|–|-)\\s*(?:about |around |approximately |c\\.\\s?|just over |over )?(?:[A-Z]{3} ?|US\\$|\\$|£|€)([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
     - {id: top10, in: [cim], meetings: "top 10 customers share revenue", key: top10_customer_share_pct, target: C-CONC,
-       pattern: "top (?:10|ten) customers? (?:account(?:s|ed)? for|represent(?:s|ed)?|make up|made up|contribute[sd]?|are|were) (?:only |about |around |approximately |c\\.\\s?)?([\\d.]+)\\s?%"}
+       pattern: "top (?:10|ten) (?:customers?|clients?|payers?|accounts?) (?:account(?:s|ed)? for|represent(?:s|ed)?|make up|made up|contribute[sd]?|are|were) (?:only |about |around |approximately |c\\.\\s?)?([\\d.]+)\\s?%"}
     - {id: largest, in: [cim], meetings: "largest customer share revenue biggest", key: largest_customer_pct, target: C-CONC,
-       pattern: "no (?:single )?customer (?:is |was |accounts for |represents |contributes )?(?:more than|above|over|exceeding|greater than) ([\\d.]+)\\s?%"}
+       pattern: "no (?:single |one |individual )?(?:customer|client|payer|payor|commissioner|insurer|account) (?:is |was |accounts for |represents |contributes )?(?:more than|above|over|exceeding|greater than) ([\\d.]+)\\s?%"}
     - {id: ebitda, in: [cim], meetings: "adjusted EBITDA add-backs", key: adjusted_ebitda_m, target: F-QOE-ADDBACKS,
-       pattern: "adjusted EBITDA (?:of|was|is|reached|at|came to|to) (?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
+       pattern: "adjusted EBITDA\\s*(?:of|was|is|reached|at|came to|to|stood at|:|=|–|-)\\s*(?:about |around |approximately |c\\.\\s?|just over |a little over |over )?(?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
     - {id: netdebt, in: [cim], meetings: "net debt borrowings", key: net_debt_m, target: F-DEBT,
        pattern: "net debt (?:of|was|is|stood at|at) (?:[A-Z]{3} ?|US\\$|\\$|£|€)?([\\d,.]+) ?(?:m\\b|mn\\b|million)"}
     - {id: contraction, in: [cim], meetings: "customer volumes reduced churn", key: max_top20_contraction_pct, target: C-COHORT,

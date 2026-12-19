@@ -16,3 +16,7 @@ focus_areas:
   - [legal, "Check that every site holds current licences and summarise inspection ratings and enforcement actions", "A failed inspection can close a site, and its revenue, overnight."]
   - [commercial, "Break revenue down by payer and test exposure to government or insurer reimbursement changes", "Payers, not patients, set most prices in healthcare."]
   - [financial, "Measure agency and locum staff cost and its trend", "Staff shortages push costs up faster than prices can follow."]
+document_hints:   # sector words for document types the Librarian should recognise (regex, lower case)
+  customer_contract: "provider agreement|(nhs|medicare|medicaid) (standard )?contract|general (dental|medical) services|\\b(gds|gms|pds|pms|apms)\\b contract|commissioning (contract|agreement)|payer contract|reimbursement agreement"
+  permit: "\\bcqc\\b|care quality commission|inspection (report|ratings?)|joint commission|regulator ratings?|ratings register"
+  employee_roster: "clinician roster|clinical roster|\\brota\\b|locum (register|schedule)"

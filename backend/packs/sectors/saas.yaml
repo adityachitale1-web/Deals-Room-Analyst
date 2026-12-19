@@ -22,3 +22,5 @@ claims:
 
 missed_angles:
   - [C-NRR, C-COHORT, "Retention is below what the deck says. Which customers are shrinking? Check the cohort by customer."]
+document_hints:
+  customer_contract: "order form|saas agreement|subscription agreement|end[- ]user licen[cs]e agreement"

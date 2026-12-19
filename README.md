@@ -257,9 +257,18 @@ The **Overview > Impact and accuracy** page answers three questions a buyer of t
   `scripts/generate_random_deal.py` (new names, folder layouts, file names, column headers, size, country and deal
   type, with a random subset of 21 issue types planted), uploads each one the way a user would, runs the review and
   scores it against the deal's answer key: issues caught, issues missed, and false alarms on issue types that were
-  not planted. Latest run (20 deals, rules only, no model key): **214 of 233 planted issues caught (92%)**,
-  **8 false alarms (96% of alarms were real, 4% of clean cases flagged)**. Results are in
-  `eval/results/unseen_eval.json`, with the weakest issue types listed first on the page.
+  not planted. Latest run (20 deals, rules only, no model key): **217 of 233 planted issues caught (93%)**,
+  **1 false alarm (99.5% of alarms were real)**, up from 214 caught and 8 false alarms before the
+  unfamiliar-data-room fixes. Results are in `eval/results/unseen_eval.json`, with the weakest issue types listed
+  first on the page.
+- **Hand-built data rooms the generator never made.** Two deals were written by hand with their own sectors,
+  folder names, file names, headers and wording, and answer keys (`/test-data` in the project files, not the repo):
+  Project Saffron (UK dental buyout, 17 issues) first scored 97/100 "Proceed" and caught 1 issue; after the
+  general fixes it scores 63 "Proceed with conditions" and catches about 13. Project Tamarind (US industrial
+  components buyout, 16 issues) was written after those fixes as a holdout: the first blind run caught 10; fixes
+  prompted by it (US spellings, "normalized EBITDA", tax rates laid out in columns, related-party notes in the
+  accounts) took it to 14. Rules only in all cases; growth and valuation checks are left to the Claude-powered
+  agents.
 - **What do practitioners think?** Reviewers mark each finding Agree, Disagree or Not sure on the Findings page,
   which gives a running agreement rate by check. Interviews are logged in the app or in
   `data/feedback/interviews.yaml`, with the quote, the pain points and what was changed because of it. Names
