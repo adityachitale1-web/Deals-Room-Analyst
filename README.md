@@ -234,6 +234,16 @@ open questions and extra Red Team claims.
 Notes: the app's disk is temporary, so uploaded deals and the local deal memory reset when the app restarts; the
 graphs persist in Neo4j. A free Aura instance pauses after a few days without use; resume it in the Aura console.
 
+**For judges and other visitors.** On a fresh start the app reviews the sample deal on its built-in rules in the
+background (no model cost), so visitors land on a finished review with the memo waiting for approval. A "Try it in 3
+steps" guide sits on Deal summary, and **Overview > About this demo** lists what is real and what is simulated, what is
+built and what is planned, and the known limitations. Sample deals are labelled as fictional on every page.
+
+**Spend protection.** Set `JUDGE_ACCESS_CODE` in Secrets and only visitors who enter that code in the sidebar can use
+Claude; everyone else runs the same agents on their rules, for free. `DAILY_BUDGET_USD` (default 3) switches Claude off
+for everyone once the day's recorded cost reaches it, until midnight UTC. The cost record lives on the app's temporary
+disk, so keep a hard spend limit in the Anthropic Console as well.
+
 ## Impact and accuracy
 
 The **Overview > Impact and accuracy** page answers three questions a buyer of this tool would ask.

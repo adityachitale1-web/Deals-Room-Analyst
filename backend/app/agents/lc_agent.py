@@ -31,6 +31,10 @@ def set_fake_chat_model(model: Any) -> None:
 
 
 def available() -> bool:
+    from app.llm import gate
+
+    if not gate()[0]:
+        return False
     return _fake_model is not None or get_settings().llm_provider == "anthropic"
 
 

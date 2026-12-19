@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # Cheaper model for simple steps (search-query rewording, question routing, document classification).
     # Set to the main model's name to use one model everywhere.
     anthropic_light_model: str = "claude-haiku-5-5"
+    # Spend guard: once the day's model cost (UTC) reaches this, every agent falls back to its built-in rules.
+    daily_budget_usd: float = 3.0
     openai_api_key: str = ""
     openai_model_name: str = "gpt-5.4"
     llm_timeout_s: float = 120.0

@@ -8,6 +8,8 @@ sector, and the team analyses it.
 
 On Streamlit Community Cloud, put the keys in the app's Secrets (see .streamlit/secrets.toml.example):
 ANTHROPIC_API_KEY (optional, Claude; without a model key the agents run offline), NEO4J_URI, NEO4J_USERNAME, NEO4J_PASSWORD.
+Spend protection: JUDGE_ACCESS_CODE (only visitors who enter it can use Claude; everyone else gets the free rules-only
+agents) and DAILY_BUDGET_USD (default 3; once reached, every agent falls back to its rules until midnight UTC).
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 # Secrets become environment variables before the engine reads its settings.
 try:
     for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_EFFORT", "OPENAI_API_KEY", "OPENAI_MODEL_NAME", "NEO4J_URI", "NEO4J_USERNAME", "NEO4J_PASSWORD", "NEO4J_DATABASE",
-              "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT"):
+              "LANGSMITH_API_KEY", "LANGSMITH_PROJECT", "LANGSMITH_ENDPOINT", "JUDGE_ACCESS_CODE", "DAILY_BUDGET_USD"):
         if k in st.secrets and not os.environ.get(k):
             os.environ[k] = str(st.secrets[k])
 except Exception:  # noqa: BLE001  (no secrets file locally)
@@ -44,7 +46,7 @@ from app.agents.trace import AGENT_NAMES  # noqa: E402
 from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
 from app import exports, impact, stake, value  # noqa: E402
-from app.llm import llm_available, model_label  # noqa: E402
+from app.llm import gate, llm_available, model_label, set_live, spend_today_usd  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
 from app.orchestration.runner import active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
 from app.rules import available_packs, deal, rules  # noqa: E402
@@ -95,7 +97,7 @@ def _boot() -> None:
             from app.agents.seller_qa import reset_uploads
 
             box.write("Connecting to the graph database (Neo4j)…")
-            ok, sec = _timed(lambda: get_graph().status(), 40)
+            ok, sec = _timed(lambda: get_graph().status(), 15)
             S["steps"].append(("Neo4j", sec, ok))
             print(f"[boot] neo4j {'ok' if ok else 'TIMED OUT'} in {sec}s", flush=True)
             box.write(f"Graph database: {'connected' if ok and get_graph()._neo else 'using the local graph'} ({sec}s)")
@@ -105,8 +107,26 @@ def _boot() -> None:
             reset_uploads()
             S["steps"].append(("Index", round(time.time() - t, 1), True))
             print(f"[boot] indexed in {round(time.time() - t, 1)}s", flush=True)
+            _preload_review(box)
             S["done"] = True
     box.update(label="Ready", state="complete", expanded=False)
+
+
+def _preload_review(box) -> None:
+    """Judges land on a finished review: if the sample deal has none (a fresh server), the team reviews it on its
+    built-in rules in the background, at no model cost. The memo then waits for a person's approval."""
+    import contextvars
+
+    d = deal()
+    if get_memory().memo(d["deal_id"]) or active_run(d["deal_id"]):
+        return
+
+    def go():
+        set_live(False)
+        start_run(d["deal_id"])
+
+    contextvars.copy_context().run(go)
+    box.write("Preparing the sample review in the background (built-in rules, no model cost)…")
 
 
 def _search_label() -> str:
@@ -116,7 +136,17 @@ def _search_label() -> str:
         vector_kind(), "keywords + synonyms")
 
 
+def _access_code() -> str:
+    return (os.environ.get("JUDGE_ACCESS_CODE") or "").strip()
+
+
+def _unlocked() -> bool:
+    """Claude is on for this visitor: no access code is configured, or they entered it."""
+    return not _access_code() or st.session_state.get("judge_ok", False)
+
+
 print("[boot] script start", flush=True)
+set_live(_unlocked())
 _boot()
 D = deal()
 DEAL = D["deal_id"]
@@ -162,6 +192,37 @@ def _describe(e: dict) -> str | None:
 
 
 # ------------------------------------------------------------------ sidebar: deals and upload
+def _is_sample(deal_id: str | None = None) -> bool:
+    return any(d["sample"] for d in workspace.list_deals() if d["deal_id"] == (deal_id or DEAL))
+
+
+def _access_box() -> None:
+    """Who may use Claude: visitors with the judge access code. Everyone else runs the same agents on built-in rules."""
+    from app.config import get_settings
+
+    s = get_settings()
+    if not s.llm_provider:
+        return
+    ok, why = gate()
+    budget = s.daily_budget_usd
+    if not _unlocked():
+        with st.container(border=True):
+            st.markdown("**Claude is off for this visit.** The agents run on their built-in rules, which is free. "
+                        "Judges: enter your access code to switch Claude on.")
+            with st.form("judge_code", border=False):
+                code = st.text_input("Access code", type="password", label_visibility="collapsed", placeholder="Access code")
+                if st.form_submit_button("Switch Claude on", width="stretch"):
+                    if code.strip() == _access_code():
+                        st.session_state.judge_ok = True
+                        st.rerun()
+                    st.error("That code isn't right.")
+    elif why == "budget":
+        st.warning(f"Today's Claude budget (USD {budget:.2f}) is used up, so the agents run on their built-in rules "
+                   "until midnight UTC.", icon=":material/savings:")
+    elif budget:
+        st.caption(f"Claude spend today: **USD {spend_today_usd():.2f}** of USD {budget:.2f}")
+
+
 with st.sidebar:
     st.markdown("**Open deal**")
     deals = workspace.list_deals()
@@ -175,6 +236,10 @@ with st.sidebar:
         st.rerun()
     role = st.selectbox("Viewing as", list(ROLE_LABELS), format_func=lambda r: ROLE_LABELS[r],
                         help="The deal team cannot read clean-team documents (customer pricing, payroll, executive pay).")
+    if _is_sample():
+        st.caption(":orange[**Sample data.**] The company, documents, meeting transcripts and seller answers in this "
+                   "deal are fictional, written for this demo.")
+    _access_box()
     st.caption(f"Graphs: **{'Neo4j' if get_graph().status()['backend'] == 'neo4j' else 'local store'}** · "
                f"Model: **{model_label() or 'off (rules only)'}** · Search: **{_search_label()}**")
 
@@ -192,7 +257,9 @@ def _deal_header(title: str, blurb: str = "") -> None:
     left, right = st.columns([5, 1.2], vertical_alignment="bottom")
     with left:
         st.markdown(f"<div class='dra-context'>{D['name']} · {D['target']['name']} · "
-                    + " · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR}</div>", unsafe_allow_html=True)
+                    + " · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR}"
+                    + (" · <span style='color:#c25e00'>sample data (fictional)</span>" if _is_sample() else "")
+                    + "</div>", unsafe_allow_html=True)
         st.markdown(f"## {title}")
         if blurb:
             st.markdown(f"<div class='dra-blurb'>{blurb}</div>", unsafe_allow_html=True)
@@ -353,6 +420,8 @@ def _live_progress() -> None:
 
 def page_home() -> None:
     _deal_header("Deal summary", "Where the deal stands: the team's verdict, the biggest risks, and what to read next.")
+    if _is_sample() and not st.session_state.get("hide_tryit"):
+        _try_it()
     high = sum(1 for f in verified if f["severity"] == "High")
     k = st.columns(4)
     k[0].metric("Deal score", f"{memo['score']}/100" if memo else "–", help="From the verified findings", border=True)
@@ -367,6 +436,9 @@ def page_home() -> None:
                     width="stretch", icon=":material/play_arrow:", disabled=running):
             start_run(DEAL, role=role)
             st.rerun()
+        if not llm_available():
+            st.caption("Runs on the agents' built-in rules (free)." + (" Enter the judge access code in the sidebar to use Claude."
+                                                                        if not _unlocked() else ""))
     review_status()
     if not memo:
         with _section("How to use this"):
@@ -726,6 +798,8 @@ def _verdict_box(fd: dict) -> None:
 # ------------------------------------------------------------------ seller Q&A
 def page_seller() -> None:
     _deal_header('Seller Q&A', "Questions the agents raised for the seller, and the Red Team's review of the answers.")
+    if _is_sample():
+        st.caption(":orange[Simulated:] in this sample deal the seller's answers were written for the demo, not sent by a real seller.")
     qs = mem.questions(DEAL)
     k = st.columns(3)
     k[0].metric("Questions for the seller", len(qs), border=True)
@@ -1192,7 +1266,79 @@ def _version() -> str:
         return "unknown"
 
 
+TRY_IT = [
+    ("Look at the finished review", "This page shows the sample deal already reviewed by the agent team: score, top risks "
+     "and recommendation. Open **IC memo** to read the memo, then **Approve** it or **Send it back**. That is the human sign-off."),
+    ("Ask a question", "Open **Ask the Analyst** and try *Which customers can terminate on a change of control?* or "
+     "*Walk me through the adjusted EBITDA bridge.* Every answer cites the page or cell it came from."),
+    ("See how the agents worked", "Open **Agent interactions** and **Audit trail** to see who did what, where the Red Team "
+     "challenged a finding, and what the Judge decided."),
+]
+
+
+def _try_it() -> None:
+    with st.container(border=True):
+        h, x = st.columns([6, 1], vertical_alignment="center")
+        h.markdown("**Try it in 3 steps** · about 5 minutes")
+        if x.button("Hide", key="hide_tryit_btn", width="stretch"):
+            st.session_state.hide_tryit = True
+            st.rerun()
+        cols = st.columns(3)
+        for c, (i, (t, body)) in zip(cols, enumerate(TRY_IT, 1)):
+            c.markdown(f"**{i}. {t}**  \n{body}")
+        st.page_link(PAGES["about"], label="What's real, what's simulated, and the limitations", icon=":material/info:")
+
+
+def page_about() -> None:
+    _deal_header("About this demo", "How to try it, what is real and what is simulated, what is built and what is planned, "
+                 "and the known limits.")
+    with _section("Try it in 3 steps"):
+        for i, (t, body) in enumerate(TRY_IT, 1):
+            st.markdown(f"**{i}. {t}.** {body}")
+        st.markdown("**Optional:** upload your own documents under **Data room > Upload a data room**.")
+    a, b = st.columns(2)
+    with a, _section("What is real and what is simulated"):
+        st.markdown(
+            "- **Real:** the agents, the LangGraph workflow, the checks and calculations, the Neo4j graphs, the citations, "
+            "the audit trail, and Claude when it is switched on.\n"
+            "- **Simulated:** the sample deals. The companies, documents, meeting transcripts and seller answers are "
+            "fictional, written for this demo. Any resemblance to a real company is accidental.\n"
+            "- **Assumptions:** the time and cost savings use stated assumptions (for example 20 minutes per document "
+            "and USD 150 an hour), which you can change on **Impact and accuracy**.\n"
+            "- **Roles:** \"Viewing as\" simulates deal-team and clean-team permissions. There is no sign-in yet.")
+    with b, _section("Built vs planned"):
+        st.markdown(
+            "**Built and working now**\n"
+            "- A team of agents run by LangGraph: Librarian, Deal Lead, three specialists, Red Team, Guardrails and Judge\n"
+            "- A human approval step before the IC memo is final\n"
+            "- Upload of any data room (PDF, Word, Excel, CSV) with deal-type, sector and country rule packs\n"
+            "- Knowledge and context graphs in Neo4j, and four kinds of agent memory\n"
+            "- Meaning-based search, cited answers, and \"not found in the data room\" when evidence is missing\n"
+            "- Word and Excel exports, money at stake per finding, and cost per review\n\n"
+            "**Planned**\n"
+            "- Sign-in, with separate workspaces and real permissions per firm\n"
+            "- Connectors to virtual data room platforms, instead of uploading a zip\n"
+            "- Reading of scanned PDFs (OCR)\n"
+            "- Hosting in a chosen region, with zero data retention for model calls\n"
+            "- More country and sector packs, and a corporate M&A integration mode")
+    with _section("Known limitations"):
+        st.markdown(
+            "- **Accuracy:** on 20 generated deals it had not seen, the agents caught 92% of planted issues (214 of 233) "
+            "on their rules alone, with 8 false alarms. Weakest areas: US R&D tax credits, cash runway, ledger "
+            "reconciliation and lapsed renewals. Details on **Impact and accuracy**.\n"
+            "- **Claude is limited to protect the budget:** visitors without the access code get the rules-only agents, "
+            "and Claude switches off for everyone once the day's budget is used.\n"
+            "- **Hosted storage is temporary:** uploads, ratings and interviews entered here can be lost when the server "
+            "restarts. Download anything you want to keep.\n"
+            "- **Graph database:** the free Neo4j tier pauses when idle. The app then uses a local copy of the graphs, "
+            "so nothing breaks.\n"
+            "- **Not advice:** tax rates and local rules in the packs were checked in December 2026 and are for the demo, "
+            "not legal or tax advice. Every finding cites its source so a person can check it.\n"
+            "- **Tracing:** when LangSmith tracing is on, traces include document text. Turn it off for real deals.")
+
+
 PAGES = {
+    "about": st.Page(page_about, title="About this demo", icon=":material/info:", url_path="about"),
     "ask": st.Page(page_ask, title="Ask the Analyst", icon=":material/forum:", url_path="ask"),
     "home": st.Page(page_home, title="Deal summary", icon=":material/dashboard:", default=True),
     "impact": st.Page(page_impact, title="Impact and accuracy", icon=":material/trending_up:", url_path="impact"),
@@ -1210,7 +1356,7 @@ PAGES = {
     "memory": st.Page(page_memory, title="Agent memory", icon=":material/psychology:", url_path="memory"),
 }
 nav = st.navigation({
-    "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"]],
+    "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"], PAGES["about"]],
     "Ask": [PAGES["ask"]],
     "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
     "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"]],

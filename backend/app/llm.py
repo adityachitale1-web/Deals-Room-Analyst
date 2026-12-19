@@ -9,6 +9,7 @@ never breaks on a network hiccup during a live demo.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
@@ -46,6 +47,38 @@ def _client() -> Any | None:
 
 _FAKE: "Any | None" = None  # tests plug in a scripted model here
 
+# Spend protection. `_LIVE` is per request context: the Streamlit app switches it off for visitors without the judge
+# access code, and runner threads copy the caller's context, so a locked visitor's run never calls the model.
+_LIVE: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_live", default=True)
+
+
+def set_live(flag: bool) -> None:
+    _LIVE.set(bool(flag))
+
+
+def spend_today_usd() -> float:
+    """Model cost recorded since midnight UTC, across every deal."""
+    from datetime import datetime, timezone
+
+    from app.memory.store import get_memory
+
+    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+    try:
+        r = get_memory()._rows("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM llm_usage WHERE created_at >= ?", [midnight])
+        return float(r[0]["s"] or 0)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def gate() -> tuple[bool, str]:
+    """(allowed, reason): reason is 'locked' (no access in this session) or 'budget' (daily budget used up)."""
+    if not _LIVE.get():
+        return False, "locked"
+    budget = get_settings().daily_budget_usd
+    if budget and budget > 0 and spend_today_usd() >= budget:
+        return False, "budget"
+    return True, ""
+
 
 def set_fake_llm(fn: "Any | None") -> None:
     """Route ask_json through `fn(system, user) -> dict | None` (tests). None restores the real client."""
@@ -54,6 +87,8 @@ def set_fake_llm(fn: "Any | None") -> None:
 
 
 def llm_available() -> bool:
+    if not gate()[0]:
+        return False
     return _FAKE is not None or _client() is not None
 
 
@@ -106,6 +141,8 @@ def _parse_json(text: str | None) -> dict | None:
 
 def ask_json(system: str, user: str, tier: str = "main") -> dict | None:
     """tier="light" sends simple steps (rewording, routing, classifying) to the cheaper model."""
+    if not gate()[0]:
+        return None
     if _FAKE is not None:
         return _FAKE(system, user)
     client = _client()
@@ -129,6 +166,8 @@ def ask_json(system: str, user: str, tier: str = "main") -> dict | None:
 
 
 def ask_text(system: str, user: str, tier: str = "main") -> str | None:
+    if not gate()[0]:
+        return None
     if _FAKE is not None:
         out = _FAKE(system, user)
         return out.get("text") if isinstance(out, dict) else None

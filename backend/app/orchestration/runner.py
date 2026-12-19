@@ -2,6 +2,7 @@
 number of listeners (the SSE stream in the browser, tests, the CLI)."""
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
@@ -186,7 +187,7 @@ def start_run(deal_id: str, *, role: str | None = None, background: bool = True)
             run.finish()
 
     if background:
-        threading.Thread(target=work, daemon=True, name=f"run-{run.run_id}").start()
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True, name=f"run-{run.run_id}").start()
     else:
         work()
     return run
@@ -245,7 +246,7 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
             run.finish()
 
     if background:
-        threading.Thread(target=work, daemon=True, name=f"ask-{run.run_id}").start()
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True, name=f"ask-{run.run_id}").start()
     else:
         work()
     return run
@@ -281,7 +282,7 @@ def start_seller_review(deal_id: str, answers: list[dict], *, sender: str = "Sel
             run.finish()
 
     if background:
-        threading.Thread(target=work, daemon=True, name=f"qa-{run.run_id}").start()
+        threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True, name=f"qa-{run.run_id}").start()
     else:
         work()
     return run
