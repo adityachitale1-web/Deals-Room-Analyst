@@ -54,6 +54,7 @@ from app.config import get_settings, set_active_deal_dir  # noqa: E402
 from app.agents.trace import AGENT_NAMES  # noqa: E402
 from app.charts import chart_data  # noqa: E402
 from app.graphdb.store import get_graph  # noqa: E402
+from app import analysis as A  # noqa: E402
 from app import exports, impact, stake, value  # noqa: E402
 from app.llm import gate, llm_available, model_label, set_live, spend_today_usd  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
@@ -560,7 +561,7 @@ def page_home() -> None:
         with _section("How to use this"):
             st.markdown("1. Pick a deal in the sidebar, or add one under **Data room > Upload a data room**.\n"
                         "2. Press **Run full review** above.\n"
-                        "3. Read the results under **Analysis**, see how the agents worked under **How the agents worked**, "
+                        "3. Read the results under **Due diligence analysis**, see how the agents worked under **How the agents worked**, "
                         "and use **Ask the Analyst** (in the sidebar, or the button at the top right of every page) for follow-up questions.")
         return
     _review_queue_box()
@@ -577,7 +578,9 @@ def page_home() -> None:
         st.page_link(PAGES["findings"], label="All findings with their evidence", icon=":material/arrow_forward:")
     with right, _section("Read next"):
         for key, label in (("memo", "Investment committee memo"),
-                           ("charts", "Charts: EBITDA bridge, price, concentration"),
+                           ("charts", "Executive dashboard: financials, customers, contracts, people, risk"),
+                           ("qoe", "Quality of earnings"),
+                           ("valuation", "Valuation and deal terms"),
                            ("seller", f"{len(mem.questions(DEAL))} questions for the seller"),
                            ("interactions", "How the agents worked together"),
                            ("dataroom", "Documents and contract clauses")):
@@ -719,83 +722,462 @@ def _bar_axis():
     return alt.Axis(labelAngle=-35, labelLimit=140, title=None)
 
 
+def _card(col, title: str, chart, height: int = 280, note: str = "") -> None:
+    box = col.container(border=True)
+    box.markdown(f"**{title}**")
+    if note:
+        box.caption(note)
+    box.altair_chart(chart.properties(height=height), width="stretch")
+
+
+def _empty(col, title: str, why: str) -> None:
+    box = col.container(border=True)
+    box.markdown(f"**{title}**")
+    box.caption(f"Not available: {why}")
+
+
+def _m(v, d: int = 1) -> str:
+    return "–" if v is None else f"{CUR} {v:,.{d}f}m"
+
+
+def _ebitda_bridge_chart(br: dict):
+    rows, run = [], 0.0
+    for s in br["steps"]:
+        if s["kind"] == "start":
+            rows.append({"step": "Reported", "from": 0, "to": s["value"], "kind": "Total"}); run = s["value"]; continue
+        rows.append({"step": s["label"].split(" (")[0], "from": run, "to": run + s["value"],
+                     "kind": "Supported add-back" if s["supported"] else "Unsupported or recurring"}); run += s["value"]
+    rows.append({"step": "Management total", "from": 0, "to": br["formula_total"], "kind": "Total"})
+    if br.get("diligence_total") is not None:
+        rows.append({"step": "Diligence view", "from": 0, "to": br["diligence_total"], "kind": "Total"})
+    df = pd.DataFrame(rows)
+    return alt.Chart(df).mark_bar(cornerRadius=3).encode(
+        x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=f"{CUR} m"), y2="to:Q",
+        color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Supported add-back", "Unsupported or recurring"],
+                                                   range=["#0e3d7e", BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
+        tooltip=["step", alt.Tooltip("from:Q", format=".2f"), alt.Tooltip("to:Q", format=".2f"), "kind"])
+
+
+def _waterfall(rows: list[dict], title_y: str):
+    data, run = [], 0.0
+    for r in rows:
+        if r["kind"] == "total":
+            data.append({"step": r["step"], "from": 0, "to": r["value"], "kind": "Total"}); run = r["value"]
+        else:
+            data.append({"step": r["step"], "from": run, "to": run + r["value"], "kind": "Increase" if r["value"] >= 0 else "Decrease"})
+            run += r["value"]
+    df = pd.DataFrame(data)
+    return alt.Chart(df).mark_bar(cornerRadius=3).encode(
+        x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=title_y), y2="to:Q",
+        color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Increase", "Decrease"], range=["#0e3d7e", GREEN, ORANGE]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["step", alt.Tooltip("from:Q", format=",.2f"), alt.Tooltip("to:Q", format=",.2f")])
+
+
+def _hbar(df: pd.DataFrame, y: str, x: str, x_title: str, color=BLUE, tooltip=None, sort="-x"):
+    return alt.Chart(df).mark_bar(cornerRadius=3, color=color).encode(
+        y=alt.Y(f"{y}:N", sort=sort, title=None, axis=alt.Axis(labelLimit=220)), x=alt.X(f"{x}:Q", title=x_title),
+        tooltip=tooltip or [y, x])
+
+
+def _vs_prior(df: pd.DataFrame, key: str):
+    """This year next to last year, per group (same unit, one axis)."""
+    long = df.melt(key, ["prior", "revenue"], var_name="year", value_name="value").replace({"prior": "Prior year", "revenue": "This year"})
+    return alt.Chart(long).mark_bar(cornerRadius=2).encode(
+        y=alt.Y(f"{key}:N", sort="-x", title=None, axis=alt.Axis(labelLimit=200)), yOffset="year:N",
+        x=alt.X("value:Q", title=f"{CUR} m"),
+        color=alt.Color("year:N", scale=alt.Scale(domain=["Prior year", "This year"], range=["#9cc3f0", BLUE]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=[key, "year", alt.Tooltip("value:Q", format=",.2f")])
+
+
+def _kpis(items: list[tuple], per_row: int = 3) -> None:
+    for i in range(0, len(items), per_row):
+        cols = st.columns(per_row)
+        for c, (label, value, hlp) in zip(cols, items[i:i + per_row]):
+            c.metric(label, value, help=hlp, border=True)
+
+
+# ------------------------------------------------------------------ Executive dashboard
 def page_overview() -> None:
-    _deal_header('Charts', 'What the numbers say, side by side with what the seller claimed. Hover any mark for its values.')
+    _deal_header("Executive dashboard", "The deal on one page: financial performance, customers, growth, contracts, people and "
+                 "risk. Every chart reads the same data the agents checked. Hover any mark for its values.")
     if not memo:
-        st.info("Press **Run full review** on the Deal summary page to have the team analyse this data room.")
-    cvr = charts.get("claims_vs_reality") or []
-    if cvr:
-        with _section("Seller's claims vs the data room", "Each figure the seller stated, next to what the documents show."):
-            st.dataframe(pd.DataFrame([{"Metric": c["label"], "Seller claimed": c["claimed"], "Claimed by": c["claimed_by"],
-                                    "Data room": c["actual"], "Source": c["actual_from"], "Unit": c["unit"]} for c in cvr]),
-                         hide_index=True, width="stretch")
-    a, b = st.columns(2)
-    br = charts.get("ebitda_bridge")
+        st.info("Press **Run full review** on the Deal summary page. Data-room charts show now; risk charts appear after the review.")
+    pnl = A.pnl_monthly()
+    conc, ret, win = A.concentration_summary(), A.retention(), A.win_rate()
+    rev = sum(r["revenue"] for r in pnl) if pnl else None
+    ebitda = sum(r["ebitda"] for r in pnl) if pnl else None
+    _kpis([("Revenue (ledger, 12 months)", _m(rev), "Sum of revenue lines in the general ledger."),
+           ("EBITDA margin", f"{100 * ebitda / rev:.1f}%" if rev else "–", "Ledger EBITDA over ledger revenue, before adjustments."),
+           ("Top-10 customer share", f"{conc['top10_pct']}%" if conc else "–", "Share of this year's revenue from the ten largest customers."),
+           ("Net revenue retention", f"{ret['nrr_pct']}%" if ret else "–", "This year's revenue from last year's customers, over last year's."),
+           ("Open pipeline", _m(win.get("open_pipeline")) if win else "–", "Opportunities not yet won or lost."),
+           ("High-severity red flags", sum(1 for f in verified if f["severity"] == "High"), "Verified by the Red Team, the Guardrails and the Judge.")])
+    tabs = st.tabs(["Financial performance", "Customers and revenue", "Growth and market", "Contracts and compliance",
+                    "People and organisation", "Risk profile"])
+
+    with tabs[0]:
+        a, b = st.columns(2)
+        if pnl:
+            df = pd.DataFrame(pnl).melt("month", ["revenue", "gross_profit", "ebitda"], var_name="measure", value_name="value")
+            df["measure"] = df["measure"].map({"revenue": "Revenue", "gross_profit": "Gross profit", "ebitda": "EBITDA"})
+            _card(a, f"Monthly revenue, gross profit and EBITDA ({CUR} m)", alt.Chart(df).mark_line(point=True, strokeWidth=2).encode(
+                x=alt.X("month:N", title=None), y=alt.Y("value:Q", title=f"{CUR} m"),
+                color=alt.Color("measure:N", scale=alt.Scale(domain=["Revenue", "Gross profit", "EBITDA"], range=[BLUE, GREEN, ORANGE]),
+                                legend=alt.Legend(orient="top", title=None)),
+                tooltip=["month", "measure", alt.Tooltip("value:Q", format=",.2f")]))
+            dm = pd.DataFrame(pnl).melt("month", ["gross_margin_pct", "ebitda_margin_pct"], var_name="margin", value_name="pct")
+            dm["margin"] = dm["margin"].map({"gross_margin_pct": "Gross margin", "ebitda_margin_pct": "EBITDA margin"})
+            _card(b, "Margin trend (%)", alt.Chart(dm).mark_line(point=True, strokeWidth=2).encode(
+                x=alt.X("month:N", title=None), y=alt.Y("pct:Q", title="% of revenue"),
+                color=alt.Color("margin:N", scale=alt.Scale(domain=["Gross margin", "EBITDA margin"], range=[GREEN, ORANGE]),
+                                legend=alt.Legend(orient="top", title=None)),
+                tooltip=["month", "margin", "pct"]))
+        else:
+            _empty(a, "Monthly P&L", "no general ledger with periods and categories in the room.")
+        c, d = st.columns(2)
+        br = charts.get("ebitda_bridge")
+        if br:
+            _card(c, f"EBITDA bridge: reported to adjusted ({CUR} m)", _ebitda_bridge_chart(br),
+                  note=f"Summary typed as {br['typed_summary']}" if br.get("typed_summary") else "")
+        cs = A.cost_structure()
+        if cs:
+            _card(d, "Cost structure (% of revenue)", _hbar(pd.DataFrame(cs), "line", "pct_of_revenue", "% of revenue", BLUE,
+                                                             ["line", "type", alt.Tooltip("amount:Q", format=",.2f"), "pct_of_revenue"]))
+        e, f = st.columns(2)
+        ent = A.revenue_by_entity()
+        if len(ent) > 1:
+            _card(e, f"Revenue by legal entity ({CUR} m)", _hbar(pd.DataFrame(ent), "entity", "revenue", f"{CUR} m"))
+        rv = charts.get("revenue")
+        if rv:
+            df = pd.DataFrame(rv["rows"]).melt("month", var_name="channel", value_name="amount").fillna(0)
+            keys = [s["key"] for s in rv["series"]]
+            colors = [ORANGE if s["highlight"] else [BLUE, GREEN, GOLD, GREY][i % 4] for i, s in enumerate(rv["series"])]
+            _card(f, f"Monthly revenue by channel ({CUR} m)", alt.Chart(df).mark_bar().encode(
+                x=alt.X("month:N", title=None), y=alt.Y("sum(amount):Q", title=f"{CUR} m"),
+                color=alt.Color("channel:N", scale=alt.Scale(domain=keys, range=colors), legend=alt.Legend(orient="top", title=None)),
+                tooltip=["month", "channel", alt.Tooltip("amount:Q", format=".2f")]))
+
+    with tabs[1]:
+        a, b = st.columns(2)
+        if len(charts.get("concentration") or []) > 1:
+            df = pd.DataFrame(charts["concentration"])
+            _card(a, "Customer concentration: cumulative share of revenue", alt.Chart(df).mark_line(
+                point=alt.OverlayMarkDef(size=60), color=BLUE, strokeWidth=2).encode(
+                x=alt.X("rank:O", title="Customer rank", axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("cumulative_pct:Q", title="%", scale=alt.Scale(domain=[0, 100])),
+                tooltip=["rank", "customer", "revenue", "cumulative_pct"]),
+                note=f"Top customer {conc.get('top1_pct')}%, top 5 {conc.get('top5_pct')}%, top 10 {conc.get('top10_pct')}%. "
+                     f"Herfindahl index {conc.get('hhi')} (above 1,500 is concentrated)." if conc else "")
+        top = A.top_customers(10)
+        if top:
+            _card(b, f"Ten largest customers ({CUR} m)", _hbar(pd.DataFrame(top), "customer", "revenue", f"{CUR} m", BLUE,
+                                                               ["customer", "revenue", "share_pct", "growth_pct"]))
+        c, d = st.columns(2)
+        walk = A.revenue_movement()
+        if walk:
+            _card(c, f"Revenue walk: last year to this year ({CUR} m)", _waterfall(walk, f"{CUR} m"),
+                  note=f"Net revenue retention {ret.get('nrr_pct')}%, gross revenue retention {ret.get('grr_pct')}%." if ret else "")
+        if charts.get("cohort"):
+            df = pd.DataFrame(charts["cohort"])
+            _card(d, "Largest customers that shrank: year-on-year change (%)", alt.Chart(df).mark_bar(cornerRadius=3).encode(
+                y=alt.Y("customer:N", sort="x", title=None), x=alt.X("yoy_change_pct:Q", title="%"),
+                color=alt.condition("datum.yoy_change_pct < 0", alt.value(ORANGE), alt.value(BLUE)),
+                tooltip=["customer", "prior", "current", "yoy_change_pct"]))
+        e, f = st.columns(2)
+        for col, dim, label in ((e, "segment", "segment"), (f, "region", "region")):
+            rows = A.revenue_by(dim)
+            if len(rows) > 1:
+                _card(col, f"Revenue by {label}: this year vs last ({CUR} m)", _vs_prior(pd.DataFrame(rows)[[dim, "prior", "revenue"]].fillna(0), dim))
+        g, h = st.columns(2)
+        if charts.get("renewals"):
+            df = pd.DataFrame(charts["renewals"])
+            _card(g, f"Contract renewals by time to expiry ({CUR} m revenue)", alt.Chart(df).mark_bar(cornerRadius=3).encode(
+                x=alt.X("bucket:N", sort=list(df["bucket"]), title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("revenue:Q", title=f"{CUR} m"),
+                color=alt.condition("datum.bucket == 'Past due' || datum.bucket == '0-6 months'", alt.value(ORANGE), alt.value(BLUE)),
+                tooltip=["bucket", "revenue", "customers"]))
+        am = A.revenue_by("account_manager")
+        if len(am) > 1:
+            _card(h, "Revenue managed per account manager (%)", _hbar(pd.DataFrame(am), "account_manager", "share_pct", "% of revenue",
+                                                                       BLUE, ["account_manager", "revenue", "customers", "share_pct"]),
+                  note="A high share with one person is a key-person risk.")
+
+    with tabs[2]:
+        a, b = st.columns(2)
+        pipe = A.pipeline_by_stage()
+        if pipe:
+            df = pd.DataFrame(pipe)
+            df["status"] = df["stage"].map(lambda x: "Lost" if "lost" in str(x).lower() else "Won" if "won" in str(x).lower() else "Open")
+            _card(a, f"Sales pipeline by stage ({CUR} m)", alt.Chart(df).mark_bar(cornerRadius=3).encode(
+                x=alt.X("stage:N", sort=list(df["stage"]), title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("value:Q", title=f"{CUR} m"),
+                color=alt.Color("status:N", scale=alt.Scale(domain=["Open", "Won", "Lost"], range=[BLUE, GREEN, GREY]),
+                                legend=alt.Legend(orient="top", title=None)),
+                tooltip=["stage", "opportunities", "value", "weighted"]),
+                note=f"Win rate on closed deals {win['win_rate_pct']}%." if win.get("win_rate_pct") is not None else "")
+        bm = A.benchmarks()
+        pct = [x for x in bm if x.get("unit") == "%"]
+        if pct:
+            _card(b, "Market and peer benchmarks (%)", _hbar(pd.DataFrame(pct), "metric", "value", "%", GREEN, ["metric", "value", "source"]),
+                  note="From the benchmark file in the data room. Compare with the plan's growth on Key findings.")
+        c, d = st.columns(2)
+        mult = [{"basis": x["metric"], "multiple": x["value"]} for x in bm if x.get("unit") == "x"]
+        if px:
+            mult.append({"basis": "This deal: latest offer over seller's EBITDA", "multiple": px["implied_multiple"]})
+        if len(mult) > 1:
+            dfm = pd.DataFrame(mult)
+            _card(c, "Valuation multiple vs peers and precedents (x EBITDA)", alt.Chart(dfm).mark_bar(cornerRadius=3).encode(
+                y=alt.Y("basis:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)), x=alt.X("multiple:Q", title="x EBITDA"),
+                color=alt.condition("test(/This deal/, datum.basis)", alt.value(ORANGE), alt.value(BLUE)), tooltip=["basis", "multiple"]))
+        if px:
+            dfp = pd.DataFrame([{"item": "Latest offer", "value": px["price"]},
+                                {"item": "Value on diligence EBITDA", "value": px["value_on_diligence_ebitda"]}])
+            _card(d, f"Price vs value on diligence numbers ({CUR} m)", alt.Chart(dfp).mark_bar(cornerRadius=3).encode(
+                y=alt.Y("item:N", title=None, sort=None), x=alt.X("value:Q", title=f"{CUR} m"),
+                color=alt.Color("item:N", scale=alt.Scale(range=[ORANGE, BLUE]), legend=None),
+                tooltip=["item", alt.Tooltip("value:Q", format=",.1f")]),
+                note=f"Gap {_m(px['gap'])} at {px['implied_multiple']}x.")
+        if not (pipe or bm or px):
+            st.info("No pipeline, benchmark or pricing data in this data room yet.")
+
+    with tabs[3]:
+        ct = A.contract_terms()
+        a, b = st.columns(2)
+        for col, key, hl in ((a, "coc_consent", "Yes"), (b, "signed_on_file", "No")):
+            if ct.get(key):
+                df = pd.DataFrame(ct[key]["rows"])
+                _card(col, f"{ct[key]['label']}: revenue by answer ({CUR} m)", alt.Chart(df).mark_bar(cornerRadius=3).encode(
+                    x=alt.X("value:N", title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("revenue:Q", title=f"{CUR} m"),
+                    color=alt.condition(f"datum.value == '{hl}'", alt.value(ORANGE), alt.value(BLUE)),
+                    tooltip=["value", "contracts", "revenue"]))
+        c, d = st.columns(2)
+        if ct.get("expiry"):
+            df = pd.DataFrame(ct["expiry"])
+            _card(c, f"Contract expiries by year ({CUR} m revenue)", alt.Chart(df).mark_bar(cornerRadius=3, color=BLUE).encode(
+                x=alt.X("year:N", title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("revenue:Q", title=f"{CUR} m"),
+                tooltip=["year", "contracts", "revenue"]))
+        lic = A.licences()
+        if lic:
+            df = pd.DataFrame(lic)
+            _card(d, "Licences: days until expiry", alt.Chart(df).mark_bar(cornerRadius=3).encode(
+                y=alt.Y("entity:N", title=None, sort="x", axis=alt.Axis(labelLimit=220)), x=alt.X("days_left:Q", title="Days"),
+                color=alt.condition("datum.days_left < 90", alt.value(ORANGE), alt.value(BLUE)),
+                tooltip=["entity", "licence", "authority", "expiry", "days_left"]))
+        if ct.get("pricing_basis"):
+            e, _ = st.columns(2)
+            _card(e, f"Revenue by pricing basis ({CUR} m)", _hbar(pd.DataFrame(ct["pricing_basis"]["rows"]), "value", "revenue", f"{CUR} m",
+                                                                  BLUE, ["value", "contracts", "revenue"]))
+        if not (ct or lic):
+            st.info("No contracts register or licence register in this data room. Clause-level results are under "
+                    "**Data room > Documents and clauses**.")
+
+    with tabs[4]:
+        hc, tn, mix = A.headcount(), A.tenure(), A.workforce_mix()
+        a, b = st.columns(2)
+        if hc:
+            _card(a, "Headcount by department", _hbar(pd.DataFrame(hc), "department", "headcount", "People", BLUE,
+                                                      ["department", "headcount", "share_pct", "avg_basic_salary"]),
+                  note=f"{sum(r['headcount'] for r in hc):,} people in the roster.")
+        if tn:
+            df = pd.DataFrame(tn)
+            _card(b, "Tenure profile", alt.Chart(df).mark_bar(cornerRadius=3, color=BLUE).encode(
+                x=alt.X("band:N", sort=list(df["band"]), title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("headcount:Q", title="People"),
+                tooltip=["band", "headcount"]))
+        if len(mix) > 1:
+            c, _ = st.columns(2)
+            _card(c, "Workforce mix", _hbar(pd.DataFrame(mix), "group_", "headcount", "People", BLUE, ["group_", "headcount"]))
+        if not (hc or tn):
+            st.info("No employee roster in this data room.")
+
+    with tabs[5]:
+        if not memo:
+            st.info("Run the full review to see the risk profile.")
+        else:
+            rp = A.risk_profile(DEAL, stake.estimate(verified, px))
+            a, b = st.columns(2)
+            hm = charts.get("heatmap")
+            if hm and hm["categories"]:
+                df = pd.DataFrame(hm["cells"])
+                base = alt.Chart(df).encode(x=alt.X("severity:N", sort=hm["severities"], title=None), y=alt.Y("category:N", title=None))
+                _card(a, "Risk heatmap: verified risks by workstream and severity",
+                      base.mark_rect(cornerRadius=3).encode(color=alt.Color("count:Q", scale=alt.Scale(scheme="blues"), legend=None),
+                                                           tooltip=["category", "severity", "count"]) + base.mark_text().encode(text="count:Q"))
+            ws = [w for w in rp.get("by_workstream", []) if w["at_stake"]]
+            if ws:
+                _card(b, f"Money at stake by workstream ({CUR} m)", _hbar(pd.DataFrame(ws), "workstream", "at_stake", f"{CUR} m", ORANGE,
+                                                                          ["workstream", alt.Tooltip("at_stake:Q", format=",.1f")]),
+                      note="Firm amounts and worst cases together; see Valuation and deal terms for the split.")
+            c, d = st.columns(2)
+            dev = A.claims_deviation(charts.get("claims_vs_reality") or [])
+            if dev:
+                _card(c, "Seller's claims vs the data room: deviation (%)", alt.Chart(pd.DataFrame(dev)).mark_bar(cornerRadius=3).encode(
+                    y=alt.Y("metric:N", sort="x", title=None, axis=alt.Axis(labelLimit=240)), x=alt.X("deviation_pct:Q", title="% difference from the claim"),
+                    color=alt.condition("datum.deviation_pct < 0", alt.value(ORANGE), alt.value(BLUE)),
+                    tooltip=["metric", "claimed", "actual", "deviation_pct"]))
+            if rp.get("by_agent"):
+                df = pd.DataFrame(rp["by_agent"])
+                df["agent"] = df["agent"].map(lambda x: AGENT_NAMES.get(x, x))
+                _card(d, "Verified findings by agent", _hbar(df, "agent", "findings", "Findings"))
+            e, f = st.columns(2)
+            if rp.get("questions"):
+                df = pd.DataFrame(rp["questions"]).fillna(0).melt("workstream", var_name="status", value_name="n")
+                df = df[df["n"] > 0]
+                _card(e, "Seller questions by workstream and status", alt.Chart(df).mark_bar().encode(
+                    y=alt.Y("workstream:N", title=None, sort="-x"), x=alt.X("sum(n):Q", title="Questions"),
+                    color=alt.Color("status:N", legend=alt.Legend(orient="top", title=None),
+                                    scale=alt.Scale(range=[BLUE, GREEN, GOLD, ORANGE, GREY, RED])),
+                    tooltip=["workstream", "status", "n"]))
+            if rp.get("confidence"):
+                df = pd.DataFrame(rp["confidence"])
+                _card(f, "Confidence of each verified finding", alt.Chart(df).mark_circle(size=110, opacity=0.8).encode(
+                    x=alt.X("confidence:Q", scale=alt.Scale(domain=[0.3, 1]), title="Confidence"),
+                    y=alt.Y("severity:N", sort=["High", "Medium", "Low"], title=None),
+                    color=alt.Color("severity:N", scale=alt.Scale(domain=["High", "Medium", "Low"], range=[RED, ORANGE, GREY]), legend=None),
+                    tooltip=["title", "severity", "confidence"]),
+                    note="Below 0.55 is flagged for human review on Key findings.")
+            cvr = charts.get("claims_vs_reality") or []
+            if cvr:
+                with _section("Seller's claims vs the data room", "Each figure the seller stated, next to what the documents show."):
+                    st.dataframe(pd.DataFrame([{"Metric": c["label"], "Seller claimed": c["claimed"], "Claimed by": c["claimed_by"],
+                                                "Data room": c["actual"], "Source": c["actual_from"], "Unit": c["unit"]} for c in cvr]),
+                                 hide_index=True, width="stretch")
+
+
+# ------------------------------------------------------------------ Quality of earnings
+def page_qoe() -> None:
+    _deal_header("Quality of earnings", "How much of the seller's EBITDA is real and recurring: the bridge from reported to "
+                 "adjusted, each add-back tested, the monthly P&L, and the debt-like items that come off the price.")
+    br, pnl, cs = charts.get("ebitda_bridge"), A.pnl_monthly(), A.cost_structure()
     if br:
-        rows, run = [], 0.0
-        for s in br["steps"]:
-            if s["kind"] == "start":
-                rows.append({"step": "Reported", "from": 0, "to": s["value"], "kind": "Total"}); run = s["value"]; continue
-            rows.append({"step": s["label"].split(" (")[0], "from": run, "to": run + s["value"],
-                         "kind": "Supported add-back" if s["supported"] else "Unsupported or recurring"}); run += s["value"]
-        rows.append({"step": "Management total", "from": 0, "to": br["formula_total"], "kind": "Total"})
-        if br.get("diligence_total") is not None:
-            rows.append({"step": "Diligence view", "from": 0, "to": br["diligence_total"], "kind": "Total"})
-        df = pd.DataFrame(rows).reset_index()
-        ch = alt.Chart(df).mark_bar(cornerRadius=3).encode(
-            x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=f"{CUR} m"), y2="to:Q",
-            color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Supported add-back", "Unsupported or recurring"],
-                                                       range=["#0e3d7e", BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
-            tooltip=["step", alt.Tooltip("from:Q", format=".2f"), alt.Tooltip("to:Q", format=".2f"), "kind"])
-        a_box = a.container(border=True)
-        a_box.markdown(f"**EBITDA bridge ({CUR} m)**" + (f" · summary typed as {br['typed_summary']}" if br.get("typed_summary") else ""))
-        a_box.altair_chart((ch).properties(height=300), width="stretch")
-    if px:
-        df = pd.DataFrame([{"item": "Latest offer", "value": px["price"]},
-                           {"item": "On diligence numbers", "value": px["value_on_diligence_ebitda"]}])
-        b_box = b.container(border=True)
-        b_box.markdown(f"**Price implications ({CUR} m)** · {px['implied_multiple']}x the seller's {px.get('basis', 'EBITDA')}")
-        b_box.altair_chart((alt.Chart(df).mark_bar(cornerRadius=3).encode(
-            y=alt.Y("item:N", title=None, sort=None), x=alt.X("value:Q", title=f"{CUR} m"),
-            color=alt.Color("item:N", scale=alt.Scale(range=[ORANGE, BLUE]), legend=None),
-            tooltip=["item", alt.Tooltip("value:Q", format=".1f")])).properties(height=300), width="stretch")
+        start = next((s["value"] for s in br["steps"] if s["kind"] == "start"), None)
+        unsupported = sum(s["value"] for s in br["steps"] if s["kind"] == "addback" and not s["supported"])
+        _kpis(per_row=4, items=[("Reported EBITDA", _m(start, 2), "The workbook's starting line."),
+               ("Management adjusted EBITDA", _m(br["formula_total"], 2), "Reported plus every add-back, from the workbook's formulas."),
+               ("Diligence adjusted EBITDA", _m(br.get("diligence_total"), 2), "After the Financial & QoE agent removed unsupported add-backs."),
+               ("Unsupported add-backs", _m(unsupported, 2), "Recurring, forward-looking or undocumented add-backs.")])
+        a, b = st.columns([1.3, 1])
+        _card(a, f"EBITDA bridge ({CUR} m)", _ebitda_bridge_chart(br), 320)
+        with b, _section("Add-back schedule", "Each adjustment, the agents' assessment and the workbook cell it comes from."):
+            st.dataframe(pd.DataFrame([{"Adjustment": s["label"], f"{CUR} m": round(s["value"], 2),
+                                        "Assessment": "Supported" if s["supported"] else "Unsupported or recurring", "Cell": s["cell"]}
+                                       for s in br["steps"] if s["kind"] == "addback"]), hide_index=True, width="stretch")
+            if br.get("diligence"):
+                st.caption("Further diligence adjustments: " + "; ".join(f"{d['label']} {d['value']:+.2f}" for d in br["diligence"]))
+    else:
+        st.info("No EBITDA bridge was found in the seller's workbooks.")
+    if pnl:
+        tot = {k: round(sum(r[k] for r in pnl), 2) for k in ("revenue", "cost_of_sales", "gross_profit", "operating_costs", "ebitda")}
+        with _section("Monthly P&L from the general ledger", f"{CUR} m. Below-EBITDA lines (depreciation, interest, tax) are excluded."):
+            df = pd.DataFrame(pnl).rename(columns={"month": "Month", "revenue": "Revenue", "cost_of_sales": "Cost of sales",
+                                                   "gross_profit": "Gross profit", "operating_costs": "Operating costs", "ebitda": "EBITDA",
+                                                   "gross_margin_pct": "Gross margin %", "ebitda_margin_pct": "EBITDA margin %"})
+            df = df[["Month", "Revenue", "Cost of sales", "Gross profit", "Operating costs", "EBITDA", "Gross margin %", "EBITDA margin %"]]
+            total = {"Month": "Total", "Revenue": tot["revenue"], "Cost of sales": tot["cost_of_sales"], "Gross profit": tot["gross_profit"],
+                     "Operating costs": tot["operating_costs"], "EBITDA": tot["ebitda"],
+                     "Gross margin %": round(100 * tot["gross_profit"] / tot["revenue"], 1) if tot["revenue"] else None,
+                     "EBITDA margin %": round(100 * tot["ebitda"] / tot["revenue"], 1) if tot["revenue"] else None}
+            st.dataframe(pd.concat([df, pd.DataFrame([total])]).round(2), hide_index=True, width="stretch")
+            if br and br.get("steps"):
+                start = next((s["value"] for s in br["steps"] if s["kind"] == "start"), None)
+                if start:
+                    st.caption(f"Ledger EBITDA {_m(tot['ebitda'], 2)} vs reported EBITDA in the workbook {_m(start, 2)}: "
+                               f"difference {_m(tot['ebitda'] - start, 2)}.")
     c, d = st.columns(2)
-    if len(charts.get("concentration") or []) > 1:
-        df = pd.DataFrame(charts["concentration"])
-        c_box = c.container(border=True)
-        c_box.markdown("**Customer concentration: cumulative share of revenue**")
-        c_box.altair_chart((alt.Chart(df).mark_line(point=alt.OverlayMarkDef(size=60), color=BLUE, strokeWidth=2).encode(
-            x=alt.X("rank:O", title="Customer rank", axis=alt.Axis(labelAngle=0)), y=alt.Y("cumulative_pct:Q", title="%", scale=alt.Scale(domain=[0, 100])),
-            tooltip=["rank", "customer", "revenue", "cumulative_pct"])).properties(height=300), width="stretch")
-    if charts.get("cohort"):
-        df = pd.DataFrame(charts["cohort"])
-        d_box = d.container(border=True)
-        d_box.markdown("**Year-on-year change, largest customers that shrank (%)**")
-        d_box.altair_chart((alt.Chart(df).mark_bar(cornerRadius=3).encode(
-            y=alt.Y("customer:N", sort="x", title=None), x=alt.X("yoy_change_pct:Q", title="%"),
-            color=alt.condition("datum.yoy_change_pct < 0", alt.value(ORANGE), alt.value(BLUE)),
-            tooltip=["customer", "prior", "current", "yoy_change_pct"])).properties(height=300), width="stretch")
-    e, f = st.columns(2)
-    rev = charts.get("revenue")
-    if rev:
-        df = pd.DataFrame(rev["rows"]).melt("month", var_name="channel", value_name="amount").fillna(0)
-        keys = [s["key"] for s in rev["series"]]
-        colors = [ORANGE if s["highlight"] else [BLUE, GREEN, GOLD, GREY][i % 4] for i, s in enumerate(rev["series"])]
-        e_box = e.container(border=True)
-        e_box.markdown(f"**Monthly revenue by channel ({CUR} m)**")
-        e_box.altair_chart((alt.Chart(df).mark_bar().encode(
-            x=alt.X("month:N", title=None), y=alt.Y("sum(amount):Q", title=f"{CUR} m"),
-            color=alt.Color("channel:N", scale=alt.Scale(domain=keys, range=colors), legend=alt.Legend(orient="top", title=None)),
-            tooltip=["month", "channel", alt.Tooltip("amount:Q", format=".2f")])).properties(height=300), width="stretch")
-    hm = charts.get("heatmap")
-    if hm and hm["categories"]:
-        df = pd.DataFrame(hm["cells"])
-        f_box = f.container(border=True)
-        f_box.markdown("**Risk heatmap: verified risks by workstream and severity**")
-        base = alt.Chart(df).encode(x=alt.X("severity:N", sort=hm["severities"], title=None), y=alt.Y("category:N", title=None))
-        f_box.altair_chart((base.mark_rect(cornerRadius=3).encode(color=alt.Color("count:Q", scale=alt.Scale(scheme="blues"), legend=None),
-                                                             tooltip=["category", "severity", "count"])
-                       + base.mark_text().encode(text="count:Q")).properties(height=300), width="stretch")
+    if cs:
+        with c, _section("Cost structure", "Each cost line for the year and its share of revenue."):
+            st.dataframe(pd.DataFrame(cs).rename(columns={"line": "Line", "amount": f"{CUR} m", "pct_of_revenue": "% of revenue", "type": "Type"}),
+                         hide_index=True, width="stretch")
+    if px and px.get("debt_like"):
+        with d, _section("Net debt and debt-like items", "Deducted from the price: each item, and whether the SPA already covers it."):
+            st.dataframe(pd.DataFrame([{"Item": i["label"], f"{CUR} m": i["value"], "In the latest SPA draft": "Yes" if str(i["covered"]).startswith("covered") else "No"}
+                                       for i in px["debt_like"]]), hide_index=True, width="stretch")
+            st.caption(f"Total debt-like items: {_m(px['debt_like_total'], 2)}.")
+    qoe = [f for f in verified if f["category"] in ("Financial", "Financial & QoE", "Tax")]
+    if qoe:
+        with _section("Related findings", "Verified findings from the Financial & QoE and tax checks."):
+            for f in qoe[:10]:
+                st.markdown(f"{SEV[f['severity']]} **{f['title']}**  \n<span style='color:#6b6b6b;font-size:0.88em'>{f['claim'][:220]}</span>",
+                            unsafe_allow_html=True)
+            st.page_link(PAGES["findings"], label="Evidence for each finding", icon=":material/arrow_forward:")
+
+
+# ------------------------------------------------------------------ Customer and revenue analysis
+def page_customers() -> None:
+    _deal_header("Customer and revenue analysis", "Who pays the company, how concentrated and how sticky that revenue is, "
+                 "and when the contracts come up for renewal.")
+    conc, ret, top = A.concentration_summary(), A.retention(), A.top_customers(15)
+    if not top:
+        st.info("No customer list in this data room.")
+        return
+    _kpis([("Customers", conc.get("customers", "–"), None), ("Largest customer", f"{conc.get('top1_pct')}%", "Share of this year's revenue."),
+           ("Top 10 customers", f"{conc.get('top10_pct')}%", "Share of this year's revenue."),
+           ("Herfindahl index", f"{conc.get('hhi'):,}" if conc.get("hhi") is not None else "–", "Sum of squared shares x 10,000. Above 1,500 is concentrated."),
+           ("Net revenue retention", f"{ret['nrr_pct']}%" if ret else "–", "Last year's customers: this year's revenue over last year's."),
+           ("Gross revenue retention", f"{ret['grr_pct']}%" if ret else "–", "As above, ignoring growth from existing customers.")])
+    with _section("Largest customers", f"{CUR} m, ranked by this year's revenue."):
+        st.dataframe(pd.DataFrame(top).rename(columns={"rank": "Rank", "customer": "Customer", "revenue": "This year", "prior": "Last year",
+                                                       "share_pct": "Share %", "growth_pct": "Growth %"}), hide_index=True, width="stretch")
+    dims = [(d, l) for d, l in (("segment", "Segment"), ("region", "Region"), ("location", "Location"), ("billing_entity", "Billing entity"),
+                                ("account_manager", "Account manager")) if len(A.revenue_by(d)) > 1]
+    if dims:
+        with _section("Revenue by attribute", "This year against last, with each group's share and growth."):
+            for t, (dim, label) in zip(st.tabs([l for _, l in dims]), dims):
+                t.dataframe(pd.DataFrame(A.revenue_by(dim)).rename(columns={dim: label, "revenue": "This year", "prior": "Last year",
+                                                                           "customers": "Customers", "share_pct": "Share %", "growth_pct": "Growth %"}),
+                            hide_index=True, width="stretch")
+    a, b = st.columns(2)
+    walk = A.revenue_movement()
+    if walk:
+        with a, _section("Revenue walk", f"{CUR} m, from last year's revenue to this year's."):
+            st.dataframe(pd.DataFrame(walk)[["step", "value"]].rename(columns={"step": "Step", "value": f"{CUR} m"}), hide_index=True, width="stretch")
+    if charts.get("renewals"):
+        with b, _section("Renewal schedule", "Revenue by time until the contract ends, as at the deal's data date."):
+            st.dataframe(pd.DataFrame(charts["renewals"]).rename(columns={"bucket": "Time to expiry", "revenue": f"{CUR} m", "customers": "Customers"}),
+                         hide_index=True, width="stretch")
+    st.page_link(PAGES["charts"], label="Charts for all of this on the Executive dashboard", icon=":material/arrow_forward:")
+
+
+# ------------------------------------------------------------------ Valuation and deal terms
+def page_valuation() -> None:
+    _deal_header("Valuation and deal terms", "What the offer implies, what the business is worth on diligence numbers, "
+                 "and which findings move the price.")
+    if not px:
+        st.info("Run the full review, with a draft SPA or offer letter in the data room, to see the price analysis.")
+        return
+    _kpis([("Latest offer", _m(px["price"]), "From the newest SPA or offer document in the room."),
+           (f"Seller's {px.get('basis', 'EBITDA')}", _m(px["mgmt_ebitda"], 2), None),
+           ("Diligence EBITDA", _m(px["diligence_ebitda"], 2), "After unsupported add-backs are removed."),
+           ("Implied multiple", f"{px['implied_multiple']}x", "Offer over the seller's EBITDA."),
+           ("Value on diligence EBITDA", _m(px["value_on_diligence_ebitda"]), "Same multiple, diligence EBITDA."),
+           ("Value gap", _m(px["gap"]), "Offer minus value on diligence numbers.")])
+    a, b = st.columns(2)
+    bm = [x for x in A.benchmarks() if x.get("unit") == "x"]
+    rows = [{"Basis": x["metric"], "Multiple (x)": x["value"], "Source": x.get("source")} for x in bm]
+    rows.append({"Basis": "This deal: offer over seller's EBITDA", "Multiple (x)": px["implied_multiple"], "Source": "SPA / offer"})
+    if px.get("diligence_ebitda"):
+        rows.append({"Basis": "This deal: offer over diligence EBITDA", "Multiple (x)": round(px["price"] / px["diligence_ebitda"], 1),
+                     "Source": "Calculated"})
+    with a, _section("Multiples vs peers and precedents"):
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    with b, _section("Debt-like items", "Deducted from the equity price."):
+        if px.get("debt_like"):
+            st.dataframe(pd.DataFrame([{"Item": i["label"], f"{CUR} m": i["value"], "In the latest SPA draft": "Yes" if str(i["covered"]).startswith("covered") else "No"}
+                                       for i in px["debt_like"]]), hide_index=True, width="stretch")
+        st.caption(f"Total {_m(px['debt_like_total'], 2)}.")
+    with _section("Findings ranked by money at stake", "Firm amounts (price and debt-like) first, then worst cases, then risks that "
+                  "can't be priced."):
+        rk = stake.ranked(verified, px)
+        st.dataframe(pd.DataFrame([{"Severity": f["severity"], "Finding": f["title"], "Workstream": f["category"],
+                                    f"At stake ({CUR} m)": round(f["stake"]["amount_m"], 2) if f["stake"] else None,
+                                    "Type": f["stake"]["kind"] if f["stake"] else "Not priced",
+                                    "How it's worked out": f["stake"]["method"] if f["stake"] else ""} for f in rk]),
+                     hide_index=True, width="stretch")
+    with _section("How the numbers are calculated", "Each figure is computed by the deterministic calculator, not by the model."):
+        from app.agents.memo import price_implications
+
+        for c in ((price_implications(mem.findings(DEAL), DEAL) or {}).get("calcs") or []):
+            st.code(f"{c.get('name')}: {c.get('formula')} = {c.get('result')}", language=None)
+
 
 # ------------------------------------------------------------------ agent interactions
 def page_interactions() -> None:
@@ -909,7 +1291,7 @@ def page_interactions() -> None:
                                        for n, e in enumerate(rows, 1)]), hide_index=True, width="stretch")
 
 def page_findings() -> None:
-    _deal_header("Findings", "Every finding that passed the Red Team, the Guardrails and the Judge, with its evidence.")
+    _deal_header("Key findings and red flags", "Every finding that passed the Red Team, the Guardrails and the Judge, with its evidence.")
     if not findings:
         st.info("No findings yet. Run the full review on the Deal summary page.")
         return
@@ -1099,7 +1481,8 @@ def page_seller() -> None:
 
 # ------------------------------------------------------------------ rules
 def page_rules() -> None:
-    _deal_header(f"{D['pack_names'].get('jurisdiction') or 'Country'} rules", 'Local rules the agents applied, and what they found against each.')
+    _deal_header("Regulatory and tax compliance", f"{D['pack_names'].get('jurisdiction') or 'Country'} rules the agents applied "
+                 "(tax, employment, licensing), and what they found against each.")
     r = rules()
     st.markdown(f"<div class='dra-section'>{r['name']} rule pack" + (f" · checked {r['checked_on']}" if r.get("checked_on") else "")
                 + "</div><div class='dra-note'>The agents read local rules from this pack instead of the model's memory, "
@@ -1427,7 +1810,7 @@ def page_impact() -> None:
         ivs = impact.interviews()
         k[2].metric("Practitioner interviews", len(ivs), border=True)
         if fbs["by_check"]:
-            with _section("Reviewer verdicts by check", "Rate findings on the Findings page. Checks with disagreements come first."):
+            with _section("Reviewer verdicts by check", "Rate findings on the Key findings page. Checks with disagreements come first."):
                 st.dataframe(pd.DataFrame(fbs["by_check"]).rename(columns={"check": "Check", "title": "Latest finding", "agree": "Agree",
                                                                            "disagree": "Disagree", "unsure": "Not sure"}),
                              hide_index=True, width="stretch")
@@ -1709,9 +2092,12 @@ PAGES = {
     "home": st.Page(page_home, title="Deal summary", icon=":material/dashboard:", default=True),
     "impact": st.Page(page_impact, title="Impact and accuracy", icon=":material/trending_up:", url_path="impact"),
     "memo": st.Page(page_memo, title="IC memo", icon=":material/description:", url_path="memo"),
-    "findings": st.Page(page_findings, title="Findings", icon=":material/fact_check:", url_path="findings"),
-    "charts": st.Page(page_overview, title="Charts", icon=":material/bar_chart:", url_path="charts"),
-    "rules": st.Page(page_rules, title=f"{D['pack_names'].get('jurisdiction') or 'Country'} rules", icon=":material/gavel:", url_path="rules"),
+    "findings": st.Page(page_findings, title="Key findings and red flags", icon=":material/fact_check:", url_path="findings"),
+    "charts": st.Page(page_overview, title="Executive dashboard", icon=":material/monitoring:", url_path="dashboard"),
+    "qoe": st.Page(page_qoe, title="Quality of earnings", icon=":material/account_balance:", url_path="quality-of-earnings"),
+    "customers": st.Page(page_customers, title="Customer and revenue analysis", icon=":material/groups:", url_path="customers"),
+    "valuation": st.Page(page_valuation, title="Valuation and deal terms", icon=":material/request_quote:", url_path="valuation"),
+    "rules": st.Page(page_rules, title="Regulatory and tax compliance", icon=":material/gavel:", url_path="compliance"),
     "dataroom": st.Page(page_dataroom, title="Documents and clauses", icon=":material/folder_open:", url_path="data-room"),
     "seller": st.Page(page_seller, title="Seller Q&A", icon=":material/question_answer:", url_path="seller-qa"),
     "privacy": st.Page(page_privacy, title="Data and privacy", icon=":material/shield_lock:", url_path="privacy"),
@@ -1725,7 +2111,7 @@ PAGES = {
 nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"], PAGES["about"]],
     "Ask": [PAGES["ask"]],
-    "Analysis": [PAGES["findings"], PAGES["charts"], PAGES["rules"]],
+    "Due diligence analysis": [PAGES["charts"], PAGES["findings"], PAGES["qoe"], PAGES["customers"], PAGES["valuation"], PAGES["rules"]],
     "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"], PAGES["team"]],
     "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
 }, expanded=True)
