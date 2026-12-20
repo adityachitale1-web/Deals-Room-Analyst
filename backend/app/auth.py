@@ -11,6 +11,11 @@ Roles
   associate    deal-team access (no customer pricing or individual pay), uploads, runs reviews, asks, rates findings
   clean_team   clean-team access, same actions as an associate
 
+Joining a workspace
+  Each firm has its own join code (shown to partners on Team and access, and replaceable at any time). A colleague
+  joins by entering that firm's code with their own email and password, and starts with the firm's join role
+  (associate unless a partner changes it). A code only opens its own firm; failed attempts are logged and slowed.
+
 Passwords are stored as scrypt hashes with a per-user salt. The account file is synced to permanent storage
 (encrypted) by app.storage like every other piece of state.
 """
@@ -116,10 +121,87 @@ def sign_up(firm_name: str, name: str, email: str, password: str, code: str = ""
         if email in data["users"]:
             raise ValueError("An account with that email already exists. Sign in instead.")
         firm_id = "f_" + secrets.token_hex(4)
-        data["firms"][firm_id] = {"name": firm_name.strip(), "created_at": _now()}
+        data["firms"][firm_id] = {"name": firm_name.strip(), "created_at": _now(), "join_code": _new_code(),
+                                  "join_role": "associate"}
         data["users"][email] = {"name": (name or email).strip(), "firm_id": firm_id, "role": "partner",
                                 "pw": _hash(password), "created_at": _now()}
         _log(data, email, "firm_created", firm_name.strip())
+        _save(data)
+    return user(email)
+
+
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+_FAILS: list[float] = []
+
+
+def _new_code() -> str:
+    return "-".join("".join(secrets.choice(CODE_ALPHABET) for _ in range(4)) for _ in range(3))
+
+
+def _norm_code(code: str) -> str:
+    c = re.sub(r"[^A-Z0-9]", "", (code or "").upper())
+    return "-".join(c[i:i + 4] for i in range(0, len(c), 4))
+
+
+def join_code(admin: dict) -> dict:
+    """The firm's join code and the role new joiners get (partners only). Firms made before codes existed get one now."""
+    if not is_admin(admin):
+        raise PermissionError("Only a partner can see the workspace join code.")
+    with _LOCK:
+        data = _load()
+        f = data["firms"][admin["firm_id"]]
+        if not f.get("join_code"):
+            f["join_code"], f["join_role"] = _new_code(), f.get("join_role") or "associate"
+            _save(data)
+        return {"code": f["join_code"], "role": f.get("join_role") or "associate", "enabled": not f.get("join_disabled")}
+
+
+def set_join(admin: dict, *, new_code: bool = False, role: str | None = None, enabled: bool | None = None) -> dict:
+    """Replace the code (the old one stops working at once), change the joiners' role, or switch joining off."""
+    if not is_admin(admin):
+        raise PermissionError("Only a partner can change the workspace join code.")
+    if role is not None and (role not in ROLES or ROLES[role]["admin"]):
+        raise ValueError("Joiners can be associates or clean team; make someone a partner from the member list.")
+    with _LOCK:
+        data = _load()
+        f = data["firms"][admin["firm_id"]]
+        if new_code or not f.get("join_code"):
+            f["join_code"] = _new_code()
+            _log(data, admin["email"], "join_code_replaced")
+        if role is not None:
+            f["join_role"] = role
+            _log(data, admin["email"], "join_role_set", role)
+        if enabled is not None:
+            f["join_disabled"] = not enabled
+            _log(data, admin["email"], "joining_" + ("enabled" if enabled else "disabled"))
+        _save(data)
+    return join_code(admin)
+
+
+def join(code: str, name: str, email: str, password: str) -> dict:
+    """Join an existing firm workspace with that firm's own join code."""
+    import time
+
+    now = time.time()
+    _FAILS[:] = [t for t in _FAILS if now - t < 600]
+    if len(_FAILS) >= 20:
+        raise ValueError("Too many wrong codes. Try again in a few minutes.")
+    email = _validate(email, password)
+    c = _norm_code(code)
+    with _LOCK:
+        data = _load()
+        firm_id = next((fid for fid, f in data["firms"].items() if f.get("join_code") and not f.get("join_disabled")
+                        and hmac.compare_digest(f["join_code"], c)), None)
+        if not firm_id:
+            _FAILS.append(now)
+            time.sleep(0.5)
+            raise ValueError("That workspace code isn't right. Ask a partner in your firm for it.")
+        if email in data["users"]:
+            raise ValueError("An account with that email already exists. Sign in instead.")
+        role = data["firms"][firm_id].get("join_role") or "associate"
+        data["users"][email] = {"name": (name or email).strip(), "firm_id": firm_id, "role": role,
+                                "pw": _hash(password), "created_at": _now(), "joined_with_code": True}
+        _log(data, email, "member_joined", f"with the workspace code, as {role}")
         _save(data)
     return user(email)
 

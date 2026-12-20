@@ -141,3 +141,27 @@ def test_wrong_passphrase_cannot_read(accounts, monkeypatch, tmp_path):
         with pytest.raises(InvalidToken):
             storage.restore(force=True)
     storage.reset()
+
+
+def test_each_workspace_has_its_own_join_code(accounts):
+    a = auth.sign_up("Northbank Capital", "Ana", "ana@northbank.com", "correct horse battery")
+    b = auth.sign_up("Harbour Partners", "Hal", "hal@harbour.com", "correct horse battery")
+    ca, cb = auth.join_code(a)["code"], auth.join_code(b)["code"]
+    assert ca != cb and len(ca) == 14
+    with pytest.raises(ValueError):
+        auth.join("WRONG-CODE-0000", "Zed", "zed@x.com", "correct horse battery")
+    j = auth.join(ca.lower().replace("-", " "), "Ben", "ben@northbank.com", "correct horse battery")
+    assert j["firm_id"] == a["firm_id"] and j["role"] == "associate" and not auth.is_admin(j)
+    with pytest.raises(PermissionError):
+        auth.join_code(j)
+    auth.set_join(a, role="clean_team")
+    assert auth.join(ca, "Cy", "cy@northbank.com", "correct horse battery")["role"] == "clean_team"
+    with pytest.raises(ValueError):
+        auth.set_join(a, role="partner")
+    new = auth.set_join(a, new_code=True)["code"]
+    with pytest.raises(ValueError):
+        auth.join(ca, "Di", "di@northbank.com", "correct horse battery")  # the old code stops working
+    auth.set_join(a, enabled=False)
+    with pytest.raises(ValueError):
+        auth.join(new, "Di", "di@northbank.com", "correct horse battery")
+    assert auth.join(cb, "Ed", "ed@harbour.com", "correct horse battery")["firm_id"] == b["firm_id"]

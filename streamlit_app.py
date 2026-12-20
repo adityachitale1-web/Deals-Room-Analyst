@@ -330,7 +330,20 @@ def _account_box() -> None:
             st.rerun()
         return
     with st.expander("Sign in to your firm's workspace", icon=":material/lock:"):
-        t1, t2 = st.tabs(["Sign in", "Create a firm workspace"])
+        t1, t3, t2 = st.tabs(["Sign in", "Join", "New firm"])
+        with t3, st.form("join", border=False):
+            st.caption("Joining your firm's workspace? Ask a partner for its workspace code.")
+            jc = st.text_input("Workspace code", placeholder="XXXX-XXXX-XXXX")
+            jn = st.text_input("Your name", key="join_name")
+            je = st.text_input("Work email", key="join_email")
+            jp = st.text_input("Password (10+ characters)", type="password", key="join_pw")
+            if st.form_submit_button("Join workspace", type="primary", width="stretch"):
+                try:
+                    st.session_state.user = auth.join(jc, jn, je, jp)
+                    st.session_state.pop("deal_id", None)
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
         with t1, st.form("sign_in", border=False):
             em = st.text_input("Email")
             pw = st.text_input("Password", type="password")
@@ -1999,6 +2012,24 @@ def page_team() -> None:
                                     "Temporary password": "yes" if m["must_change"] else ""} for m in mem_rows]),
                      hide_index=True, width="stretch")
     if auth.is_admin(u):
+        jc = auth.join_code(u)
+        with _section("Workspace join code", "Colleagues join this workspace by entering this code under Sign in > Join. "
+                      "It only opens your firm's workspace. Share it privately, and replace it if it leaks; the old code "
+                      "stops working at once."):
+            a, b, c = st.columns([1.4, 1.2, 1], vertical_alignment="bottom")
+            a.code(jc["code"] if jc["enabled"] else "Joining is switched off", language=None)
+            jr = b.selectbox("New joiners start as", ["associate", "clean_team"], format_func=lambda r: auth.ROLES[r]["label"],
+                             index=["associate", "clean_team"].index(jc["role"]) if jc["role"] in ("associate", "clean_team") else 0)
+            if jr != jc["role"]:
+                auth.set_join(u, role=jr)
+                st.rerun()
+            if c.button("Replace the code", icon=":material/autorenew:", width="stretch"):
+                auth.set_join(u, new_code=True)
+                st.rerun()
+            on = st.toggle("Allow joining with the code", value=jc["enabled"])
+            if on != jc["enabled"]:
+                auth.set_join(u, enabled=on)
+                st.rerun()
         a, b = st.columns(2)
         with a, _section("Add a member", "They get a temporary password to change at first sign-in."):
             with st.form("add_member", border=False):
