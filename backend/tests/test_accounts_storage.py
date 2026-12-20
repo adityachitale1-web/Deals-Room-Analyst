@@ -165,3 +165,63 @@ def test_each_workspace_has_its_own_join_code(accounts):
     with pytest.raises(ValueError):
         auth.join(new, "Di", "di@northbank.com", "correct horse battery")
     assert auth.join(cb, "Ed", "ed@harbour.com", "correct horse battery")["firm_id"] == b["firm_id"]
+
+
+def test_deal_teams_lockout_and_two_step(accounts):
+    import time as _t
+
+    from app import auth
+
+    p = auth.sign_up("Acme", "Pat", "pat@acme.com", "correct horse battery")
+    code = auth.join_code(p)["code"]
+    a1 = auth.join(code, "Ann", "ann@acme.com", "correct horse battery")
+    a2 = auth.join(code, "Bob", "bob@acme.com", "correct horse battery")
+    auth.register_deal("d_ann", a1)
+    deal = {"deal_id": "d_ann"}
+    # need-to-know: creator and partners see it; another associate in the same firm does not
+    assert auth.can_see(a1, deal) and auth.can_see(p, deal) and not auth.can_see(a2, deal)
+    auth.set_deal_team(p, "d_ann", ["ann@acme.com", "bob@acme.com", "eve@other.com"])
+    assert auth.can_see(a2, deal) and "eve@other.com" not in auth.deal_team("d_ann")
+    with pytest.raises(PermissionError):
+        auth.set_deal_team(a1, "d_ann", [])
+    auth.remove_member(p, "bob@acme.com")
+    assert "bob@acme.com" not in auth.deal_team("d_ann")
+
+    # lockout after repeated wrong passwords; a partner can unlock
+    for _ in range(5):
+        with pytest.raises(ValueError):
+            auth.sign_in("ann@acme.com", "wrong password!")
+    with pytest.raises(ValueError, match="locked"):
+        auth.sign_in("ann@acme.com", "correct horse battery")
+    auth.unlock(p, "ann@acme.com")
+    assert auth.sign_in("ann@acme.com", "correct horse battery")["email"] == "ann@acme.com"
+
+    # two-step sign-in (RFC 6238 test vector, then a real enrolment)
+    assert auth._totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59 // 30) == "287082"
+    sec = auth.new_totp_secret()
+    auth.enable_two_step("ann@acme.com", sec, auth._totp(sec, int(_t.time() // 30)))
+    with pytest.raises(auth.NeedsCode):
+        auth.sign_in("ann@acme.com", "correct horse battery")
+    with pytest.raises(auth.NeedsCode):
+        auth.sign_in("ann@acme.com", "correct horse battery", "000000" if auth._totp(sec, int(_t.time() // 30)) != "000000" else "111111")
+    assert auth.sign_in("ann@acme.com", "correct horse battery", auth._totp(sec, int(_t.time() // 30)))["two_step"]
+
+    # firm policy: members without two-step must enrol
+    auth.set_firm_policy(p, require_two_step=True)
+    assert auth.user("pat@acme.com")["must_enrol"] and not auth.user("ann@acme.com")["must_enrol"]
+    with pytest.raises(PermissionError):
+        auth.disable_two_step("ann@acme.com", "correct horse battery")
+
+    # access events land in the firm's log; guests are not logged
+    auth.log_event(a1, "source_viewed", "d_ann: SPA.pdf")
+    auth.log_event(auth.GUEST, "source_viewed", "x")
+    acts = [e["action"] for e in auth.access_log(p["firm_id"])]
+    assert "source_viewed" in acts and "account_locked" in acts and "deal_team_added" in acts
+
+
+def test_security_controls_map():
+    from app import security_controls as sc
+
+    cs = sc.controls()
+    assert len(cs) >= 15 and all(c["iso"] and c["soc2"] and c["status"] in (sc.IMPLEMENTED, sc.PARTIAL, sc.ORG) for c in cs)
+    assert sc.summary()["total"] == len(cs) and "| ISO 27001:2022 |" in sc.markdown()

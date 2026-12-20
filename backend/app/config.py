@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     signup_code: str = ""            # if set, creating a firm workspace needs this code
     retention_days: int = 0          # firm deals older than this are deleted automatically; 0 = keep until deleted
     guest_retention_hours: int = 24  # deals uploaded on the guest route are deleted after this
+    session_idle_minutes: int = 30   # a signed-in user is signed out after this long without activity
+    lockout_failures: int = 5        # wrong passwords in a row before an account is locked for lockout_minutes
+    lockout_minutes: int = 15
     # Permanent storage: an S3-compatible bucket (Cloudflare R2 by default). Files are encrypted before upload.
     r2_account_id: str = ""
     r2_access_key_id: str = ""

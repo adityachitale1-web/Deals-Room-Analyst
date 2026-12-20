@@ -234,7 +234,28 @@ def _open_session_deal() -> None:
             workspace.activate(want)
 
 
+def _session_guard() -> None:
+    """Sign a firm user out after `session_idle_minutes` without activity (the browser tab staying open is not activity
+    the server can see, so any rerun counts)."""
+    u = st.session_state.get("user") or {}
+    if not u.get("firm_id"):
+        return
+    now, last = time.time(), st.session_state.get("last_active", time.time())
+    if now - last > get_settings().session_idle_minutes * 60:
+        auth.log_event(u, "session_expired", f"idle over {get_settings().session_idle_minutes} min")
+        for k in ("user", "deal_id", "judge_ok"):
+            st.session_state.pop(k, None)
+        st.session_state.expired_msg = (f"You were signed out after {get_settings().session_idle_minutes} minutes without "
+                                        "activity. Sign in again to continue.")
+    else:
+        st.session_state.user = auth.user(u["email"])  # picks up role changes, removal and policy at once
+        if not st.session_state.user.get("firm_id"):
+            st.session_state.pop("user", None)
+    st.session_state.last_active = now
+
+
 print("[boot] script start", flush=True)
+_session_guard()
 _boot()
 _open_session_deal()
 set_live(_unlocked())
@@ -329,6 +350,8 @@ def _account_box() -> None:
                 st.session_state.pop(k, None)
             st.rerun()
         return
+    if msg := st.session_state.pop("expired_msg", None):
+        st.warning(msg, icon=":material/timer_off:")
     with st.expander("Sign in to your firm's workspace", icon=":material/lock:"):
         t1, t3, t2 = st.tabs(["Sign in", "Join", "New firm"])
         with t3, st.form("join", border=False):
@@ -340,6 +363,7 @@ def _account_box() -> None:
             if st.form_submit_button("Join workspace", type="primary", width="stretch"):
                 try:
                     st.session_state.user = auth.join(jc, jn, je, jp)
+                    st.session_state.last_active = time.time()
                     st.session_state.pop("deal_id", None)
                     st.rerun()
                 except ValueError as e:
@@ -347,9 +371,11 @@ def _account_box() -> None:
         with t1, st.form("sign_in", border=False):
             em = st.text_input("Email")
             pw = st.text_input("Password", type="password")
+            otp = st.text_input("Authenticator code", placeholder="Only if you use two-step sign-in", max_chars=7)
             if st.form_submit_button("Sign in", type="primary", width="stretch"):
                 try:
-                    st.session_state.user = auth.sign_in(em, pw)
+                    st.session_state.user = auth.sign_in(em, pw, otp)
+                    st.session_state.last_active = time.time()
                     st.session_state.pop("deal_id", None)
                     st.rerun()
                 except ValueError as e:
@@ -363,6 +389,7 @@ def _account_box() -> None:
             if st.form_submit_button("Create workspace", width="stretch"):
                 try:
                     st.session_state.user = auth.sign_up(firm, nm, em2, pw2, code)
+                    st.session_state.last_active = time.time()
                     st.session_state.pop("deal_id", None)
                     st.rerun()
                 except ValueError as e:
@@ -384,6 +411,7 @@ with st.sidebar:
         with st.spinner("Indexing the data room and mapping it…"):
             workspace.activate(pick)
         st.session_state.deal_id = pick
+        auth.log_event(_user(), "deal_opened", pick)
         st.rerun()
     if auth.data_role(_user()):
         role = auth.data_role(_user())
@@ -443,7 +471,12 @@ def _ask_history(n: int) -> list[dict]:
     return [t for t in mem.timeline(DEAL) if t["kind"] in ("question", "answer")][-n:]
 
 
+def _log_export(label: str) -> None:
+    auth.log_event(_user(), "export_downloaded", f"{DEAL}: {label}")
+
+
 def _ask_and_show(q: str) -> None:
+    auth.log_event(_user(), "question_asked", f"{DEAL}: {q[:120]}")
     run = start_ask(DEAL, q, role=role)
     with st.chat_message("user"):
         st.markdown(q)
@@ -1365,7 +1398,7 @@ def page_findings() -> None:
     if only_review:
         shown = [x for x in shown if flags[x["finding_id"]]["review"]]
     d.download_button("Red-flag report (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_red_flags.xlsx",
-                      icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+                      icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", on_click=_log_export, args=("Red-flag report (Excel)",))
     k = st.columns(4)
     for col, sev in zip(k, ("High", "Medium", "Low")):
         col.metric(f"{SEV[sev]} {sev}", sum(1 for x in shown if x["severity"] == sev), border=True)
@@ -1434,8 +1467,10 @@ def source_dialog(ev: dict) -> None:
     st.markdown(f"**{name}**" + (f" · page {ev['page']}" if ev.get("page") else "")
                 + (f" · {ev['sheet']}!{ev['range']}" if ev.get("sheet") else ""))
     if not viewer.can_open(ev, role):
+        auth.log_event(_user(), "source_denied", f"{DEAL}: {name}")
         st.error("This source is restricted to the clean team. Your access level can't open it.", icon=":material/lock:")
         return
+    auth.log_event(_user(), "source_viewed", f"{DEAL}: {name}")
     path = viewer.resolve(ev)
     if path is None:
         st.warning("The source file is no longer in the data room.")
@@ -1465,7 +1500,7 @@ def source_dialog(ev: dict) -> None:
                             if r["cited"] else f"<div style='color:#666;padding:6px 10px'>{txt}</div>", unsafe_allow_html=True)
         elif ev.get("quote"):
             st.markdown(f"> {ev['quote']}")
-    st.download_button("Download the original file", path.read_bytes(), file_name=path.name, icon=":material/download:")
+    st.download_button("Download the original file", path.read_bytes(), file_name=path.name, icon=":material/download:", on_click=_log_export, args=("Download the original file",))
 
 
 VERDICTS = {"agree": "Agree", "disagree": "Disagree", "unsure": "Not sure"}
@@ -1507,7 +1542,7 @@ def page_seller() -> None:
         h.markdown("<div class='dra-section'>Q&A tracker</div><div class='dra-note'>Raised by the agents from gaps and "
                    "discrepancies. The Excel tracker also has the red flags and the contradicted claims.</div>", unsafe_allow_html=True)
         d.download_button("Request list (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_diligence_tracker.xlsx",
-                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", on_click=_log_export, args=("Request list (Excel)",))
         st.dataframe(pd.DataFrame([{"Priority": x["priority"], "Category": x["category"], "Question": x["question"],
                                     "Status": x["status"], "Seller answer": x["answer"] or ""} for x in qs]),
                      hide_index=True, width="stretch", height=320)
@@ -1617,10 +1652,10 @@ def page_memo() -> None:
     if memo:
         a, b, c, _ = st.columns([1.2, 1.4, 1, 1.4])
         a.download_button("Memo (Word)", exports.memo_docx(DEAL), file_name=f"{DEAL}_IC_memo.docx", icon=":material/description:",
-                          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", type="primary", width="stretch")
+                          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", type="primary", width="stretch", on_click=_log_export, args=("Memo (Word)",))
         b.download_button("Diligence tracker (Excel)", exports.tracker_xlsx(DEAL), file_name=f"{DEAL}_diligence_tracker.xlsx",
-                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
-        c.download_button("Markdown", memo["markdown"], file_name=f"{DEAL}_IC_memo.md", icon=":material/download:", width="stretch")
+                          icon=":material/table_view:", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", on_click=_log_export, args=("Diligence tracker (Excel)",))
+        c.download_button("Markdown", memo["markdown"], file_name=f"{DEAL}_IC_memo.md", icon=":material/download:", width="stretch", on_click=_log_export, args=("Markdown",))
         with st.container(border=True):
             st.markdown(memo["markdown"])
     else:
@@ -1865,7 +1900,7 @@ def page_impact() -> None:
                                                                            "disagree": "Disagree", "unsure": "Not sure"}),
                              hide_index=True, width="stretch")
                 st.download_button("Download all verdicts (CSV)", pd.DataFrame(fbs["rows"]).to_csv(index=False),
-                                   "finding_feedback.csv", "text/csv")
+                                   "finding_feedback.csv", "text/csv", on_click=_log_export, args=("Download all verdicts (CSV)",))
         with _section("What practitioners said"):
             if not ivs:
                 st.caption("No interviews logged yet. Add one below after each call.")
@@ -1880,7 +1915,7 @@ def page_impact() -> None:
                         st.markdown(f":green[**What we changed:**] {r['what_changed']}")
             if ivs:
                 st.download_button("Download interviews (YAML for data/feedback/interviews.yaml)", impact.interviews_yaml(ivs),
-                                   "interviews.yaml", "text/yaml")
+                                   "interviews.yaml", "text/yaml", on_click=_log_export, args=("Download interviews (YAML for data/feedback/interviews.yaml)",))
         with st.expander("Log an interview"), st.form("iv_form", clear_on_submit=True):
             a, b = st.columns(2)
             person = a.text_input("Name")
@@ -1930,7 +1965,9 @@ def page_privacy() -> None:
             st.markdown("- A **sample deal** that ships with the app: everyone can open it.")
         elif rec and rec.get("firm_id"):
             firm = next((m["firm"] for m in auth.members(rec["firm_id"])), "your firm")
-            st.markdown(f"- Only members of **{firm}** can list, open, ask about or delete it. Other firms and guests can't see it.")
+            team = auth.deal_team(DEAL)
+            st.markdown(f"- Only this deal's team at **{firm}** ({len(team)} member{'s' if len(team) != 1 else ''}) and the "
+                        "firm's partners can list, open or ask about it. Other colleagues, other firms and guests can't see it.")
         else:
             st.markdown("- Uploaded without signing in: private to the browser session that uploaded it, and deleted after "
                         f"{s.guest_retention_hours} hours.")
@@ -1988,6 +2025,96 @@ def page_privacy() -> None:
     st.caption("The sign-off version for a firm is docs/DATA_HANDLING.md in the repository.")
 
 
+def _two_step_box(u: dict, forced: bool = False) -> None:
+    """Turn on two-step sign-in: the member adds the key to an authenticator app and confirms one code."""
+    if u.get("two_step") and not forced:
+        st.markdown("Two-step sign-in is **on** for your account.")
+        with st.form("2fa_off", border=False):
+            pw = st.text_input("Your password, to turn it off", type="password")
+            if st.form_submit_button("Turn off two-step sign-in"):
+                try:
+                    auth.disable_two_step(u["email"], pw)
+                    st.session_state.user = auth.user(u["email"])
+                    st.rerun()
+                except (ValueError, PermissionError) as e:
+                    st.error(str(e))
+        return
+    sec = st.session_state.setdefault("totp_secret", auth.new_totp_secret())
+    st.markdown("1. Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and similar) "
+                "and add an account by **setup key**.\n2. Enter this key, time-based:")
+    st.code(" ".join(sec[i:i + 4] for i in range(0, len(sec), 4)), language=None)
+    st.caption(f"Or paste this link into an app that accepts one: `{auth.totp_uri(u['email'], sec)}`")
+    with st.form("2fa_on", border=False):
+        code = st.text_input("3. Enter the 6-digit code it shows", max_chars=7)
+        if st.form_submit_button("Turn on two-step sign-in", type="primary"):
+            try:
+                auth.enable_two_step(u["email"], sec, code)
+                st.session_state.pop("totp_secret", None)
+                st.session_state.user = auth.user(u["email"])
+                st.success("Two-step sign-in is on. You'll need a code each time you sign in.")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+
+
+def _enrolment_gate() -> None:
+    """A firm that requires two-step sign-in: members without it set it up before they see any deal data."""
+    u = _user()
+    if u.get("firm_id") and u.get("must_enrol"):
+        _deal_header("Set up two-step sign-in", f"{u['firm']} requires two-step sign-in before you can open deals.")
+        with _section("Two-step sign-in"):
+            _two_step_box(u, forced=True)
+        st.stop()
+
+
+def page_security() -> None:
+    from app import security_controls as sc
+
+    _deal_header("Security and governance", "The app's security controls mapped to ISO/IEC 27001:2022 and SOC 2, with "
+                 "live checks, and who can see what.")
+    u = _user()
+    sm = sc.summary()
+    tiles = [("Controls in the app", f"{sm['Implemented']} of {sm['total']}"), ("Partly in place", str(sm["Partial"])),
+             ("Firm processes", str(sm["Organisational"]))]
+    if u.get("firm_id"):
+        mem = auth.members(u["firm_id"])
+        tiles.append(("Two-step sign-in in your firm", f"{sum(m['two_step'] for m in mem)} of {len(mem)} members"))
+    else:
+        tiles.append(("Your access", "Guest: samples + your own uploads"))
+    _kpis([(a, b, None) for a, b in tiles], per_row=4)
+    with _section("Who can see a deal", "Four walls, checked on every page, every agent tool and every answer."):
+        st.markdown(
+            "1. **Firm wall:** a deal belongs to one firm workspace. Other firms and guests can't list, open, ask about or "
+            "delete it.\n"
+            "2. **Deal-team wall (need-to-know):** inside the firm, associates and clean-team members see only the deals a "
+            "partner put them on. Partners oversee every deal.\n"
+            "3. **Document wall:** clean-team material (customer pricing, payroll, executive pay) is blocked for the deal "
+            "team in search, citations, findings and answers.\n"
+            "4. **Session wall:** a guest's uploads are private to their browser session and deleted after "
+            f"{get_settings().guest_retention_hours} hours.")
+        if u.get("firm_id"):
+            vis = [d for d in _visible_deals() if not d.get("sample")]
+            st.caption(f"You ({auth.ROLES[u['role']]['label']}) can see {len(vis)} firm deal"
+                       f"{'s' if len(vis) != 1 else ''}" + (f": {', '.join(d['name'] for d in vis)}." if vis else "."))
+    with _section("Control framework", "Self-assessment against ISO/IEC 27001:2022 Annex A and the SOC 2 Trust "
+                  "Services Criteria. This is not a certification: both also cover people and processes outside the app."):
+        df = pd.DataFrame([{"Area": c["area"], "ISO 27001:2022": c["iso"], "SOC 2": c["soc2"], "How the app meets it": c["how"],
+                            "Status": c["status"], "Live check": c["live"]} for c in sc.controls()])
+        status_col = {"Implemented": "#E3F1EC", "Partial": "#FBF0DD", "Organisational": "#EEF2F7"}
+        st.dataframe(df.style.apply(lambda col: [f"background-color: {status_col.get(v, '')}" for v in col], subset=["Status"]),
+                     hide_index=True, width="stretch", height=560,
+                     column_config={"How the app meets it": st.column_config.TextColumn(width="large")})
+        st.download_button("Control map (CSV)", df.to_csv(index=False), file_name="security_controls.csv",
+                           icon=":material/download:", on_click=_log_export, args=("security control map",))
+    with _section("Known gaps, in order of what a firm will ask first"):
+        st.markdown("- **Company single sign-on** (Microsoft Entra ID, Okta) instead of app passwords.\n"
+                    "- **Alerts** to a security contact on lockouts and unusual exports.\n"
+                    "- **Watermarked or blocked downloads** of restricted documents.\n"
+                    "- **Independent assessment:** a penetration test, then a SOC 2 Type I report.\n"
+                    "- **Firm processes:** incident response plan, data processing agreement, staff training.")
+        st.caption("Full write-up: docs/SECURITY_FRAMEWORK.md in the repository.")
+
+
 def page_team() -> None:
     _deal_header("Team and access", "Your firm's members, their roles, and who did what.")
     u = _user()
@@ -2009,8 +2136,13 @@ def page_team() -> None:
     with _section(f"Members of {u['firm']}"):
         mem_rows = auth.members(u["firm_id"])
         st.dataframe(pd.DataFrame([{"Name": m["name"], "Email": m["email"], "Role": auth.ROLES[m["role"]]["label"],
-                                    "Temporary password": "yes" if m["must_change"] else ""} for m in mem_rows]),
+                                    "Two-step sign-in": "on" if m["two_step"] else "off",
+                                    "Status": "locked" if m["locked"] else ("temporary password" if m["must_change"] else "active")}
+                                   for m in mem_rows]),
                      hide_index=True, width="stretch")
+    with _section("Your sign-in security", "A code from an authenticator app on top of your password, so a stolen "
+                  "password alone can't open the firm's deals."):
+        _two_step_box(u)
     if auth.is_admin(u):
         jc = auth.join_code(u)
         with _section("Workspace join code", "Colleagues join this workspace by entering this code under Sign in > Join. "
@@ -2030,6 +2162,39 @@ def page_team() -> None:
             if on != jc["enabled"]:
                 auth.set_join(u, enabled=on)
                 st.rerun()
+        with _section("Deal teams", "Need-to-know: associates and clean-team members see only the deals they are on. "
+                      "Partners see every deal in the firm. Whoever uploads a deal is on its team."):
+            firm_deals = [d for d in workspace.list_deals() if (auth.owner(d["deal_id"]) or {}).get("firm_id") == u["firm_id"]]
+            if not firm_deals:
+                st.caption("No firm deals yet. Upload one under Data room > Upload a data room.")
+            else:
+                dsel = st.selectbox("Deal", [d["deal_id"] for d in firm_deals],
+                                    format_func=lambda i: next(d["name"] for d in firm_deals if d["deal_id"] == i))
+                non_partners = [m for m in auth.members(u["firm_id"]) if not auth.is_admin(m)]
+                cur = [e for e in auth.deal_team(dsel) if e in {m["email"] for m in non_partners}]
+                pick = st.multiselect("Team members (besides partners)", [m["email"] for m in non_partners], default=cur,
+                                      format_func=lambda e: next(f"{m['name']} ({auth.ROLES[m['role']]['label']})"
+                                                                 for m in non_partners if m["email"] == e), key=f"team_{dsel}")
+                if st.button("Save deal team", icon=":material/save:"):
+                    keep = [e for e in auth.deal_team(dsel) if e not in {m["email"] for m in non_partners}]
+                    auth.set_deal_team(u, dsel, keep + pick)
+                    st.success("Saved. Removed members lose access at once.")
+        with _section("Firm security policy"):
+            pol = auth.firm_policy(u["firm_id"])
+            req = st.toggle("Require two-step sign-in for every member", value=pol["require_two_step"],
+                            help="Members without it must set it up before they can open any deal.")
+            if req != pol["require_two_step"]:
+                auth.set_firm_policy(u, require_two_step=req)
+                st.rerun()
+            locked = [m for m in auth.members(u["firm_id"]) if m["locked"]]
+            st.caption(f"Accounts lock for {get_settings().lockout_minutes} minutes after "
+                       f"{get_settings().lockout_failures} wrong passwords. Sessions end after "
+                       f"{get_settings().session_idle_minutes} minutes without activity.")
+            if locked:
+                who_l = st.selectbox("Locked accounts", [m["email"] for m in locked])
+                if st.button("Unlock", icon=":material/lock_open:"):
+                    auth.unlock(u, who_l)
+                    st.rerun()
         a, b = st.columns(2)
         with a, _section("Add a member", "They get a temporary password to change at first sign-in."):
             with st.form("add_member", border=False):
@@ -2059,7 +2224,8 @@ def page_team() -> None:
                 if y.button("Remove", width="stretch"):
                     auth.remove_member(u, who)
                     st.rerun()
-    with _section("Access log", "Sign-ins, membership changes, deals created and deleted, newest first."):
+    with _section("Access log", "Sign-ins, membership and deal-team changes, deals opened, sources viewed, questions "
+                  "asked and exports downloaded, newest first."):
         log = auth.access_log(u["firm_id"])
         if log:
             st.dataframe(pd.DataFrame(log), hide_index=True, width="stretch")
@@ -2170,6 +2336,7 @@ PAGES = {
     "seller": st.Page(page_seller, title="Seller Q&A", icon=":material/question_answer:", url_path="seller-qa"),
     "privacy": st.Page(page_privacy, title="Data and privacy", icon=":material/shield_lock:", url_path="privacy"),
     "team": st.Page(page_team, title="Team and access", icon=":material/group:", url_path="team"),
+    "security": st.Page(page_security, title="Security and governance", icon=":material/verified_user:", url_path="security"),
     "upload": st.Page(page_upload, title="Upload a data room", icon=":material/upload_file:", url_path="upload"),
     "interactions": st.Page(page_interactions, title="Agent interactions", icon=":material/hub:", url_path="interactions"),
     "graphs": st.Page(page_graphs, title="Knowledge and context graphs", icon=":material/share:", url_path="graphs"),
@@ -2180,10 +2347,11 @@ nav = st.navigation({
     "Overview": [PAGES["home"], PAGES["memo"], PAGES["impact"], PAGES["about"]],
     "Ask": [PAGES["ask"]],
     "Due diligence analysis": [PAGES["charts"], PAGES["findings"], PAGES["qoe"], PAGES["customers"], PAGES["valuation"], PAGES["rules"]],
-    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"], PAGES["team"]],
+    "Data room": [PAGES["dataroom"], PAGES["seller"], PAGES["upload"], PAGES["privacy"], PAGES["security"], PAGES["team"]],
     "How the agents worked": [PAGES["interactions"], PAGES["memory"], PAGES["graphs"], PAGES["audit"]],
 }, expanded=True)
 with st.sidebar:
     st.divider()
     st.caption(f"Version {_version()}")
+_enrolment_gate()
 nav.run()

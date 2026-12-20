@@ -16,6 +16,16 @@ Joining a workspace
   joins by entering that firm's code with their own email and password, and starts with the firm's join role
   (associate unless a partner changes it). A code only opens its own firm; failed attempts are logged and slowed.
 
+Deal teams (need-to-know)
+  Inside a firm, a deal is visible only to its deal team: the person who created it, the colleagues a partner adds,
+  and the firm's partners (who oversee every deal). Associates and clean-team members do not see deals they are not
+  on, even in their own firm.
+
+Sign-in protection
+  Five wrong passwords in a row lock the account for 15 minutes (settings: lockout_failures, lockout_minutes).
+  Members can turn on two-step sign-in with an authenticator app (time-based codes, RFC 6238), and a partner can
+  require it for the whole firm. Sessions end after `session_idle_minutes` without activity (enforced by the app).
+
 Passwords are stored as scrypt hashes with a per-user salt. The account file is synced to permanent storage
 (encrypted) by app.storage like every other piece of state.
 """
@@ -206,18 +216,142 @@ def join(code: str, name: str, email: str, password: str) -> dict:
     return user(email)
 
 
-def sign_in(email: str, password: str) -> dict:
+class NeedsCode(ValueError):
+    """The password was right, but this account (or its firm) uses two-step sign-in and no valid code was given."""
+
+
+def _locked_until(u: dict) -> datetime | None:
+    t = u.get("locked_until")
+    if not t:
+        return None
+    until = datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return until if until > datetime.now(timezone.utc) else None
+
+
+def sign_in(email: str, password: str, otp: str = "") -> dict:
+    s = get_settings()
     email = (email or "").strip().lower()
     with _LOCK:
         data = _load()
         u = data["users"].get(email)
+        if u and _locked_until(u):
+            _log(data, email, "sign_in_blocked", "account locked")
+            _save(data)
+            raise ValueError(f"This account is locked after {s.lockout_failures} wrong passwords. "
+                             f"Try again in {s.lockout_minutes} minutes, or ask a partner to unlock it.")
         if not u or not _check(password or "", u["pw"]):
+            if u:
+                u["failed"] = int(u.get("failed", 0)) + 1
+                if u["failed"] >= s.lockout_failures:
+                    u["locked_until"] = (datetime.now(timezone.utc) + timedelta(minutes=s.lockout_minutes)
+                                         ).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    u["failed"] = 0
+                    _log(data, email, "account_locked", f"{s.lockout_failures} wrong passwords")
             _log(data, email, "sign_in_failed")
             _save(data)
             raise ValueError("Email or password is wrong.")
-        _log(data, email, "signed_in")
+        if u.get("totp"):
+            if not otp:
+                raise NeedsCode("Enter the 6-digit code from your authenticator app.")
+            if not totp_ok(u["totp"], otp):
+                u["failed"] = int(u.get("failed", 0)) + 1
+                _log(data, email, "sign_in_failed", "wrong two-step code")
+                _save(data)
+                raise NeedsCode("That code isn't right. Codes change every 30 seconds.")
+        u["failed"], u["locked_until"] = 0, None
+        _log(data, email, "signed_in", "with two-step code" if u.get("totp") else "")
         _save(data)
     return user(email)
+
+
+# ---------------------------------------------------------------- two-step sign-in (TOTP, RFC 6238)
+
+def _totp(secret_b32: str, step: int) -> str:
+    key = base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8))
+    h = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    return f"{(int.from_bytes(h[o:o + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def totp_ok(secret_b32: str, code: str, at: float | None = None) -> bool:
+    import time
+
+    code = re.sub(r"\D", "", code or "")
+    step = int((at if at is not None else time.time()) // 30)
+    return len(code) == 6 and any(hmac.compare_digest(_totp(secret_b32, step + d), code) for d in (-1, 0, 1))
+
+
+def new_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def totp_uri(email: str, secret_b32: str) -> str:
+    from urllib.parse import quote
+
+    return f"otpauth://totp/Deal%20Room%20Analyst:{quote(email)}?secret={secret_b32}&issuer=Deal%20Room%20Analyst"
+
+
+def enable_two_step(email: str, secret_b32: str, code: str) -> None:
+    if not totp_ok(secret_b32, code):
+        raise ValueError("That code doesn't match. Check the key was entered correctly and try the next code.")
+    with _LOCK:
+        data = _load()
+        data["users"][email]["totp"] = secret_b32
+        _log(data, email, "two_step_enabled")
+        _save(data)
+
+
+def disable_two_step(email: str, password: str) -> None:
+    with _LOCK:
+        data = _load()
+        u = data["users"][email]
+        if not _check(password or "", u["pw"]):
+            raise ValueError("Your password is wrong.")
+        if _load()["firms"].get(u["firm_id"], {}).get("require_two_step"):
+            raise PermissionError("Your firm requires two-step sign-in.")
+        u.pop("totp", None)
+        _log(data, email, "two_step_disabled")
+        _save(data)
+
+
+def set_firm_policy(admin: dict, *, require_two_step: bool | None = None) -> None:
+    if not is_admin(admin):
+        raise PermissionError("Only a partner can change the firm's security policy.")
+    with _LOCK:
+        data = _load()
+        f = data["firms"][admin["firm_id"]]
+        if require_two_step is not None:
+            f["require_two_step"] = bool(require_two_step)
+            _log(data, admin["email"], "policy_two_step_" + ("required" if require_two_step else "optional"))
+        _save(data)
+
+
+def firm_policy(firm_id: str) -> dict:
+    f = _load()["firms"].get(firm_id, {})
+    return {"require_two_step": bool(f.get("require_two_step"))}
+
+
+def unlock(admin: dict, email: str) -> None:
+    if not is_admin(admin):
+        raise PermissionError("Only a partner can unlock an account.")
+    with _LOCK:
+        data = _load()
+        u = data["users"].get(email)
+        if not u or u["firm_id"] != admin["firm_id"]:
+            raise KeyError("Not a member of your firm.")
+        u["locked_until"], u["failed"] = None, 0
+        _log(data, admin["email"], "account_unlocked", email)
+        _save(data)
+
+
+def log_event(u: dict, action: str, detail: str = "") -> None:
+    """Record a data-access event (deal opened, source viewed, export downloaded, question asked) for the audit log."""
+    if not u.get("firm_id"):
+        return  # guests: their deals are private to the session and deleted within a day
+    with _LOCK:
+        data = _load()
+        _log(data, u.get("email"), action, detail)
+        _save(data)
 
 
 def user(email: str) -> dict:
@@ -226,7 +360,9 @@ def user(email: str) -> dict:
         return dict(GUEST)
     firm = _load()["firms"].get(u["firm_id"], {})
     return {"email": email, "name": u["name"], "firm_id": u["firm_id"], "firm": firm.get("name", ""), "role": u["role"],
-            "must_change": bool(u.get("must_change"))}
+            "must_change": bool(u.get("must_change")), "two_step": bool(u.get("totp")),
+            "must_enrol": bool(firm.get("require_two_step")) and not u.get("totp"),
+            "locked": _locked_until(u) is not None}
 
 
 def is_admin(u: dict) -> bool:
@@ -286,6 +422,9 @@ def remove_member(admin: dict, email: str) -> None:
         if not u or u["firm_id"] != admin["firm_id"]:
             raise KeyError("Not a member of your firm.")
         del data["users"][email]
+        for rec in data["deals"].values():
+            if email in (rec.get("team") or []):
+                rec["team"] = [e for e in rec["team"] if e != email]
         _log(data, admin["email"], "member_removed", email)
         _save(data)
 
@@ -315,7 +454,8 @@ def register_deal(deal_id: str, u: dict, guest_session: str | None = None) -> No
     with _LOCK:
         data = _load()
         data["deals"][deal_id] = {"firm_id": u.get("firm_id"), "owner": u.get("email") or "guest",
-                                  "guest_session": None if u.get("firm_id") else guest_session, "created_at": _now()}
+                                  "guest_session": None if u.get("firm_id") else guest_session, "created_at": _now(),
+                                  "team": [u["email"]] if u.get("firm_id") else []}
         _log(data, u.get("email"), "deal_created", deal_id)
         _save(data)
 
@@ -332,8 +472,35 @@ def can_see(u: dict, deal: dict, guest_session: str | None = None) -> bool:
     if rec is None:  # created before sign-in existed: treat as a guest deal nobody owns any more
         return False
     if rec.get("firm_id"):
-        return rec["firm_id"] == u.get("firm_id")
+        if rec["firm_id"] != u.get("firm_id"):
+            return False
+        return is_admin(u) or u.get("email") in deal_team(deal["deal_id"])
     return not u.get("firm_id") and bool(guest_session) and rec.get("guest_session") == guest_session
+
+
+def deal_team(deal_id: str) -> list[str]:
+    rec = owner(deal_id) or {}
+    return list(rec.get("team") or ([rec["owner"]] if rec.get("firm_id") and rec.get("owner") else []))
+
+
+def set_deal_team(admin: dict, deal_id: str, emails: list[str]) -> None:
+    """A partner chooses who in the firm can see a deal (partners always can)."""
+    if not is_admin(admin):
+        raise PermissionError("Only a partner can change a deal team.")
+    with _LOCK:
+        data = _load()
+        rec = data["deals"].get(deal_id)
+        if not rec or rec.get("firm_id") != admin["firm_id"]:
+            raise KeyError("Not one of your firm's deals.")
+        firm_users = {e for e, x in data["users"].items() if x["firm_id"] == admin["firm_id"]}
+        new = sorted({e for e in emails if e in firm_users})
+        old = set(rec.get("team") or [])
+        rec["team"] = new
+        for e in sorted(set(new) - old):
+            _log(data, admin["email"], "deal_team_added", f"{e} to {deal_id}")
+        for e in sorted(old - set(new)):
+            _log(data, admin["email"], "deal_team_removed", f"{e} from {deal_id}")
+        _save(data)
 
 
 def can_delete(u: dict, deal: dict, guest_session: str | None = None) -> bool:
