@@ -62,18 +62,52 @@ from app.orchestration.runner import active_run, decide_approval, start_ask, sta
 from app.rules import available_packs, deal, rules  # noqa: E402
 from app.vdr.acl import ROLE_LABELS  # noqa: E402
 
-st.set_page_config(page_title="Deal Room Analyst", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Deal Room Analyst", page_icon=str(ROOT / "assets" / "icon.svg"), layout="wide")
 st.markdown("""<style>
-.block-container {padding-top: 3.6rem; max-width: 1400px;}
-h2 {margin-bottom: 0.1rem !important;}
-.dra-context {color:#6b6b6b; font-size:0.85rem; letter-spacing:0.02em; text-transform:uppercase;}
-.dra-blurb {color:#4a4a4a; margin-top:0.2rem;}
-.dra-section {font-weight:600; font-size:1.02rem; margin:0 0 0.1rem 0;}
-.dra-note {color:#6b6b6b; font-size:0.86rem; margin-bottom:0.4rem;}
-[data-testid="stMetricValue"] {font-size:1.7rem;}
+.block-container {padding-top: 2.6rem; padding-bottom: 3rem; max-width: 1440px;}
+/* page header band */
+.dra-head {background: linear-gradient(90deg, #0F2440 0%, #1F4E8C 100%); color: #fff; border-radius: 8px;
+           padding: 18px 24px 16px 24px; margin-bottom: 6px;}
+.dra-head .dra-context {color: #BFD3EE; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;}
+.dra-head h1 {color: #fff !important; font-size: 1.75rem !important; font-weight: 700 !important; margin: 4px 0 2px 0 !important;
+              padding: 0 !important; letter-spacing: -0.01em;}
+.dra-head .dra-blurb {color: #DCE6F3; font-size: 0.92rem; margin: 0; max-width: 980px;}
+.dra-chip {display: inline-block; background: #F7C873; color: #3B2A06; border-radius: 3px; padding: 1px 7px; margin-left: 6px;
+           font-size: 0.68rem; letter-spacing: 0.06em;}
+/* section cards */
+.dra-section {font-weight: 600; font-size: 0.98rem; color: #14365E; margin: 0 0 0.1rem 0; letter-spacing: 0.01em;}
+.dra-note {color: #5B6778; font-size: 0.84rem; margin-bottom: 0.45rem;}
+.stMain [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] {background: #FFFFFF; box-shadow: 0 1px 2px rgba(16, 36, 64, 0.06);}
+/* KPI tiles */
+[data-testid="stMetric"] {background: #FFFFFF; border-top: 3px solid #1F4E8C !important;}
+[data-testid="stMetricLabel"] p {color: #5B6778; font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;}
+[data-testid="stMetricValue"] {color: #0F2440;}
+/* tabs */
+.stTabs [data-baseweb="tab-list"] {gap: 4px; border-bottom: 1px solid #DCE2EA;}
+.stTabs [data-baseweb="tab"] {font-weight: 600; color: #5B6778; padding: 8px 14px;}
+.stTabs [aria-selected="true"] {color: #1F4E8C;}
+/* expanders read as list rows */
+[data-testid="stExpander"] details {background: #FFFFFF; border-color: #DCE2EA;}
+[data-testid="stExpander"] summary:hover {background: #F7F9FC;}
+/* sidebar */
+[data-testid="stSidebarNav"] [data-testid="stNavSectionHeader"] {color: #8FA6C4 !important; font-size: 0.7rem; font-weight: 700;
+     letter-spacing: 0.1em; text-transform: uppercase;}
+[data-testid="stSidebarNav"] a[aria-current="page"] {background: rgba(127, 176, 238, 0.16); border-left: 3px solid #7FB0EE;}
+[data-testid="stSidebar"] hr {border-color: #2A4670;}
+[data-testid="stSidebar"] [data-testid="stExpander"] details {background: #1A3459 !important; border-color: #2A4670 !important;}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary, [data-testid="stSidebar"] [data-testid="stExpander"] summary * {color: #E4EAF2 !important;}
+[data-testid="stSidebar"] [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] {background: #1A3459;}
+.dra-brand {color: #FFFFFF; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.01em; margin: 0 0 2px 0;}
+.dra-brand small {display: block; color: #8FA6C4; font-weight: 500; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;}
+hr {margin: 0.6rem 0 1rem 0 !important;}
+.stMain [data-testid="stMarkdownContainer"] h1 {font-size: 1.65rem; color: #0F2440;}
+.stMain [data-testid="stMarkdownContainer"] h2 {font-size: 1.25rem; color: #14365E; border-bottom: 1px solid #E3E8EF; padding-bottom: 4px;}
+.stMain [data-testid="stMarkdownContainer"] h3 {font-size: 1.05rem; color: #14365E;}
 </style>""", unsafe_allow_html=True)
 
-BLUE, ORANGE, GREEN, GOLD, GREY, RED = "#257de0", "#f47230", "#00b894", "#f2a600", "#8a8a8a", "#dc3c3d"
+BLUE, ORANGE, GREEN, GOLD, GREY, RED = "#2F6DB5", "#E0712C", "#1F9E89", "#9B6FC3", "#8A94A3", "#C8423B"
+NAVY = "#14365E"
+  # totals and headline bars; GOLD is the 4th categorical slot (validated order: blue, orange, teal, violet)
 SEV = {"High": "🔴", "Medium": "🟠", "Low": "⚪"}
 
 
@@ -324,6 +358,7 @@ def _account_box() -> None:
                f"and is deleted after {get_settings().guest_retention_hours} hours.")
 
 
+st.logo(str(ROOT / 'assets' / 'logo.svg'), size='large', icon_image=str(ROOT / 'assets' / 'icon.svg'))
 with st.sidebar:
     _account_box()
     st.markdown("**Open deal**")
@@ -361,23 +396,22 @@ px = charts.get("price_bridge")
 
 
 def _deal_header(title: str, blurb: str = "") -> None:
-    """Same header on every page: deal context, page title, one-line purpose, and the Ask button."""
-    left, right = st.columns([5, 1.2], vertical_alignment="bottom")
+    """Same header on every page: a navy band with the deal context, page title and purpose, then the Ask button."""
+    ctx = html.escape(f"{D['name']} · {D['target']['name']} · " + " · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR}")
+    left, right = st.columns([5, 1.1], vertical_alignment="center")
     with left:
-        st.markdown(f"<div class='dra-context'>{D['name']} · {D['target']['name']} · "
-                    + " · ".join(x for x in D["pack_names"].values() if x) + f" · {CUR}"
-                    + (" · <span style='color:#c25e00'>sample data (fictional)</span>" if _is_sample() else "")
-                    + "</div>", unsafe_allow_html=True)
-        st.markdown(f"## {title}")
-        if blurb:
-            st.markdown(f"<div class='dra-blurb'>{blurb}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='dra-head'><div class='dra-context'>{ctx}"
+                    + ("<span class='dra-chip'>SAMPLE DATA · FICTIONAL</span>" if _is_sample() else "")
+                    + f"</div><h1>{html.escape(title)}</h1>"
+                    + (f"<p class='dra-blurb'>{blurb}</p>" if blurb else "") + "</div>", unsafe_allow_html=True)
         cur = active_run(DEAL)
         if cur and not cur.done.is_set() and title != "Deal summary":
             st.caption(":blue[A full review is running. Results on this page update when it finishes (see Deal summary).]")
     with right:
-        if title != "Ask the Analyst" and st.button("Ask the Analyst", icon=":material/chat:", key=f"ask_{title}", width="stretch"):
+        if title != "Ask the Analyst" and st.button("Ask the Analyst", icon=":material/chat:", key=f"ask_{title}", width="stretch",
+                                                    type="primary"):
             ask_dialog()
-    st.divider()
+    st.write("")
 
 
 def _section(title: str, note: str = ""):
@@ -719,7 +753,7 @@ def page_upload() -> None:
 
 # ------------------------------------------------------------------ overview charts
 def _bar_axis():
-    return alt.Axis(labelAngle=-35, labelLimit=140, title=None)
+    return alt.Axis(labelAngle=-35, labelLimit=130, labelOverlap=False, title=None)
 
 
 def _card(col, title: str, chart, height: int = 280, note: str = "") -> None:
@@ -727,7 +761,7 @@ def _card(col, title: str, chart, height: int = 280, note: str = "") -> None:
     box.markdown(f"**{title}**")
     if note:
         box.caption(note)
-    box.altair_chart(chart.properties(height=height), width="stretch")
+    box.altair_chart(chart.properties(height=height, background="transparent"), width="stretch")
 
 
 def _empty(col, title: str, why: str) -> None:
@@ -754,7 +788,7 @@ def _ebitda_bridge_chart(br: dict):
     return alt.Chart(df).mark_bar(cornerRadius=3).encode(
         x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=f"{CUR} m"), y2="to:Q",
         color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Supported add-back", "Unsupported or recurring"],
-                                                   range=["#0e3d7e", BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
+                                                   range=[NAVY, BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
         tooltip=["step", alt.Tooltip("from:Q", format=".2f"), alt.Tooltip("to:Q", format=".2f"), "kind"])
 
 
@@ -769,7 +803,7 @@ def _waterfall(rows: list[dict], title_y: str):
     df = pd.DataFrame(data)
     return alt.Chart(df).mark_bar(cornerRadius=3).encode(
         x=alt.X("step:N", sort=list(df["step"]), axis=_bar_axis()), y=alt.Y("from:Q", title=title_y), y2="to:Q",
-        color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Increase", "Decrease"], range=["#0e3d7e", GREEN, ORANGE]),
+        color=alt.Color("kind:N", scale=alt.Scale(domain=["Total", "Increase", "Decrease"], range=[NAVY, GREEN, ORANGE]),
                         legend=alt.Legend(orient="top", title=None)),
         tooltip=["step", alt.Tooltip("from:Q", format=",.2f"), alt.Tooltip("to:Q", format=",.2f")])
 
@@ -1076,7 +1110,10 @@ def page_qoe() -> None:
                      "Operating costs": tot["operating_costs"], "EBITDA": tot["ebitda"],
                      "Gross margin %": round(100 * tot["gross_profit"] / tot["revenue"], 1) if tot["revenue"] else None,
                      "EBITDA margin %": round(100 * tot["ebitda"] / tot["revenue"], 1) if tot["revenue"] else None}
-            st.dataframe(pd.concat([df, pd.DataFrame([total])]).round(2), hide_index=True, width="stretch")
+            out = pd.concat([df, pd.DataFrame([total])])
+            num = [c for c in out.columns if c != "Month"]
+            st.dataframe(out.style.format({c: ("{:,.1f}" if "%" in c else "{:,.2f}") for c in num}, na_rep="–"),
+                         hide_index=True, width="stretch")
             if br and br.get("steps"):
                 start = next((s["value"] for s in br["steps"] if s["kind"] == "start"), None)
                 if start:
@@ -1193,7 +1230,7 @@ def page_interactions() -> None:
     else:
         W, H, R = 960, 600, 34
         GCOL = {"assigns work": BLUE, "hands over results": GREEN, "challenges": RED}
-        RCOL = {"lead": "#191919", "intake": GREEN, "specialist": BLUE, "check": ORANGE, "external": GREY}
+        RCOL = {"lead": NAVY, "intake": GREEN, "specialist": BLUE, "check": ORANGE, "external": GREY}
         pos = {n["id"]: (n["x"] * W, n["y"] * H) for n in ia["nodes"]}
         NAMES_IA = {n["id"]: n["name"] for n in ia["nodes"]}
         pairs = {(e["source"], e["target"]) for e in ia["edges"]}
@@ -1264,7 +1301,7 @@ def page_interactions() -> None:
         halo = alt.Chart(nodes).mark_text(dy=R + 12, fontSize=13, fontWeight="bold", stroke="white", strokeWidth=5,
                                           strokeJoin="round").encode(
             x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="label:N")
-        text_layer = alt.Chart(nodes).mark_text(dy=R + 12, fontSize=13, fontWeight="bold", color="#191919").encode(
+        text_layer = alt.Chart(nodes).mark_text(dy=R + 12, fontSize=13, fontWeight="bold", color=NAVY).encode(
             x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="label:N")
         count_layer = alt.Chart(nodes).mark_text(fontSize=12, color="white", fontWeight="bold").encode(
             x=alt.X("x:Q", scale=sx), y=alt.Y("y:Q", scale=sy), text="actions:Q")
@@ -1517,7 +1554,7 @@ def page_graphs() -> None:
                      color=alt.Color("type:N", legend=alt.Legend(orient="right", title=None),
                                      scale=alt.Scale(range=[BLUE, ORANGE, GREEN, GOLD, "#8a63d2", RED, "#191919", "#6aabf1", "#c2410c",
                                                             "#14b8a6", GREY]))))
-        st.altair_chart(chart.properties(height=620).interactive(), width="stretch")
+        st.altair_chart(chart.properties(height=620, background="transparent").interactive(), width="stretch")
     else:
         st.info("Run the full review to build the graphs.")
 

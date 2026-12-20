@@ -4,5 +4,38 @@ gatherUsageStats = false
 [server]
 maxUploadSize = 500
 
+# Corporate theme: navy sidebar, light slate canvas, white cards, Inter type.
 [theme]
-primaryColor = "#257de0"
+base = "light"
+primaryColor = "#1F4E8C"
+backgroundColor = "#F4F6F9"
+secondaryBackgroundColor = "#EAEEF3"
+textColor = "#1B2533"
+linkColor = "#1F4E8C"
+linkUnderline = false
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+baseFontSize = 14
+baseRadius = "6px"
+buttonRadius = "6px"
+borderColor = "#DCE2EA"
+dataframeBorderColor = "#E3E8EF"
+dataframeHeaderBackgroundColor = "#EEF2F7"
+showWidgetBorder = true
+showSidebarBorder = false
+metricValueFontSize = "1.55rem"
+metricValueFontWeight = 600
+blueColor = "#2F6DB5"
+greenColor = "#1F9E89"
+orangeColor = "#E0712C"
+redColor = "#C8423B"
+chartCategoricalColors = ["#2F6DB5", "#E0712C", "#1F9E89", "#9B6FC3", "#8A94A3"]
+
+[theme.sidebar]
+backgroundColor = "#0F2440"
+secondaryBackgroundColor = "#1A3459"
+textColor = "#E4EAF2"
+primaryColor = "#7FB0EE"
+linkColor = "#A9C9F2"
+borderColor = "#2A4670"
