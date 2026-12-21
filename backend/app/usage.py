@@ -5,6 +5,7 @@ Prices are USD per million tokens from Anthropic's public price list (checked 18
 writes are counted at 1.25x the input price and cache reads at the listed cache-read price."""
 from __future__ import annotations
 
+import contextvars
 import threading
 
 PRICES = {  # model prefix: (input, output, cache read) USD per million tokens
@@ -14,12 +15,12 @@ PRICES = {  # model prefix: (input, output, cache read) USD per million tokens
     "claude-fable-5-2": (8.0, 40.0, 0.20),
 }
 _lock = threading.Lock()
-_current: dict = {}
+# Per request context (runner threads copy it), so concurrent runs from several visitors are metered separately.
+_current: contextvars.ContextVar[dict] = contextvars.ContextVar("usage_run", default={})
 
 
 def begin(deal_id: str, run_id: str) -> None:
-    with _lock:
-        _current.update(deal_id=deal_id, run_id=run_id)
+    _current.set({"deal_id": deal_id, "run_id": run_id})
 
 
 def _price(model: str) -> tuple[float, float, float] | None:
@@ -42,8 +43,8 @@ def record(model: str, tier: str, u, seconds: float) -> None:
     """Store one call's usage. `u` is an Anthropic usage object or a dict with the same field names."""
     if u is None:
         return
-    with _lock:
-        deal_id, run_id = _current.get("deal_id"), _current.get("run_id")
+    cur = _current.get()
+    deal_id, run_id = cur.get("deal_id"), cur.get("run_id")
     if not deal_id:
         return
     inp, out = _get(u, "input_tokens"), _get(u, "output_tokens")

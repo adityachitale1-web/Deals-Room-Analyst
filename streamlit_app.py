@@ -58,7 +58,7 @@ from app import analysis as A  # noqa: E402
 from app import exports, impact, stake, value  # noqa: E402
 from app.llm import gate, llm_available, model_label, set_live, spend_today_usd  # noqa: E402
 from app.memory.store import get_memory  # noqa: E402
-from app.orchestration.runner import active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
+from app.orchestration.runner import Busy, active_run, decide_approval, start_ask, start_run, start_seller_review  # noqa: E402
 from app.rules import available_packs, deal, rules  # noqa: E402
 from app.vdr.acl import ROLE_LABELS  # noqa: E402
 
@@ -182,7 +182,10 @@ def _preload_review(box) -> None:
 
     def go():
         set_live(False)
-        start_run(d["deal_id"])
+        try:
+            start_run(d["deal_id"])
+        except Busy:
+            pass
 
     contextvars.copy_context().run(go)
     box.write("Preparing the sample review in the background (built-in rules, no model cost)…")
@@ -631,8 +634,11 @@ def page_home() -> None:
         running = bool(active_run(DEAL)) and not active_run(DEAL).done.is_set()
         if b.button("Review running…" if running else "Re-run full review" if memo else "Run full review", type="primary",
                     width="stretch", icon=":material/play_arrow:", disabled=running):
-            start_run(DEAL, role=role)
-            st.rerun()
+            try:
+                start_run(DEAL, role=role)
+                st.rerun()
+            except Busy as e:
+                st.info(str(e), icon=":material/schedule:")
         if not llm_available():
             st.caption("Runs on the agents' built-in rules (free)." + (" Enter the judge access code in the sidebar to use Claude."
                                                                         if not _unlocked() else ""))
@@ -729,8 +735,11 @@ def _add_documents_box() -> None:
             with st.spinner("Adding the files and re-indexing the data room…"):
                 r = workspace.add_documents(DEAL, [(u.name, u.getvalue()) for u in ups])
             st.toast(f"{len(r['added'])} documents added", icon=":material/check:")
-            start_run(DEAL, role=role)
-            st.rerun()
+            try:
+                start_run(DEAL, role=role)
+                st.rerun()
+            except Busy as e:
+                st.info(str(e) + " The documents are added; press Re-run full review shortly.", icon=":material/schedule:")
 
 
 def _value_strip() -> None:

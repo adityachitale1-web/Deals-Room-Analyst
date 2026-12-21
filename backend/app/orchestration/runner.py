@@ -156,11 +156,61 @@ def _sync_interactions(deal_id: str) -> None:
         get_graph().flush()
 
 
+# ---------------------------------------------------------------- capacity (many judges testing at once)
+_REVIEW_SLOTS: threading.BoundedSemaphore | None = None
+_ASK_SLOTS: threading.BoundedSemaphore | None = None
+_ANSWERS: dict[tuple, list[dict]] = {}  # answer cache: identical question, same deal, role and review
+
+
+def _slots() -> tuple[threading.BoundedSemaphore, threading.BoundedSemaphore]:
+    global _REVIEW_SLOTS, _ASK_SLOTS
+    if _REVIEW_SLOTS is None:
+        s = get_settings()
+        _REVIEW_SLOTS = threading.BoundedSemaphore(max(1, s.max_concurrent_reviews))
+        _ASK_SLOTS = threading.BoundedSemaphore(max(1, s.max_concurrent_asks))
+    return _REVIEW_SLOTS, _ASK_SLOTS
+
+
+class Busy(RuntimeError):
+    """The server is already running as many reviews as it allows, or a shared sample was reviewed moments ago."""
+
+
+def reviews_running() -> int:
+    return sum(1 for r in RUNS.values() if r.kind == "full" and not r.done.is_set())
+
+
+def sample_cooldown_left(deal_id: str) -> int:
+    """Minutes before a shared sample deal can be re-reviewed (0 = now). Stops visitors wiping each other's review."""
+    from app import workspace
+
+    info = next((d for d in workspace.list_deals() if d["deal_id"] == deal_id), {})
+    if not info.get("sample"):
+        return 0
+    last = max((r.finished_at or 0 for r in RUNS.values() if r.deal_id == deal_id and r.kind == "full"), default=0)
+    left = get_settings().sample_rerun_minutes * 60 - (time.time() - last)
+    return max(0, int(left // 60) + 1) if last and left > 0 else 0
+
+
+def _answer_key(deal_id: str, question: str, role: str | None) -> tuple:
+    import re
+
+    memo = get_memory().memo(deal_id) or {}
+    q = re.sub(r"[^a-z0-9 ]", "", " ".join(question.lower().split()))
+    return deal_id, role or "", q, str(memo.get("run_id"))
+
+
 def start_run(deal_id: str, *, role: str | None = None, background: bool = True) -> Run:
     with _lock:
         cur = active_run(deal_id)
         if cur and not cur.done.is_set():
             return cur
+        if background:
+            if left := sample_cooldown_left(deal_id):
+                raise Busy(f"This shared sample deal was reviewed a few minutes ago, so its finished review is shown. "
+                           f"It can be re-run in about {left} min. Upload your own data room to run a fresh review now.")
+            if reviews_running() >= get_settings().max_concurrent_reviews:
+                raise Busy("The server is already running the most reviews it allows at once. Try again in a minute; "
+                           "questions still work meanwhile.")
         mem = get_memory()
         mem.reset_analysis(deal_id)
         get_graph().clear_deal(deal_id)
@@ -212,6 +262,15 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
         asked = question
         # Working memory: a follow-up ("and for FY24?") carries the topic of the last exchange.
         q, prev = working.resolve_followup(deal_id, asked)
+        key = None if prev else _answer_key(deal_id, asked, role)
+        if key and key in _ANSWERS:
+            for ev in _ANSWERS[key]:
+                run.emit({**{k: v for k, v in ev.items() if k not in ("seq", "run_id")}, "cached": True})
+            run.emit({"type": "run_finished", "agent": "deal_lead", "cached": True})
+            run.finish()
+            return
+        _, ask_slots = _slots()
+        ask_slots.acquire()
         working.open_pad(run.run_id, deal_id, "ask", q)
         ep = episodic.start(deal_id, run.run_id, "ask", asked)
         if prev:
@@ -237,6 +296,10 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
                 run.emit({"type": "ask_routed", "agent": "deal_lead", "route": "team"})
                 _invoke(run, {"question": q, "role": role})
             ans = next((e for e in reversed(run.events) if e.get("type") == "answer"), {})
+            if key and ans.get("answer"):
+                _ANSWERS[key] = [ans]
+                if len(_ANSWERS) > 500:
+                    _ANSWERS.pop(next(iter(_ANSWERS)))
             episodic.finish(ep, "complete", f"Answered via {r}: {str(ans.get('answer') or '')[:200]}",
                             {"route": r, "followup_to": prev, "citations": len(ans.get("citations") or [])},
                             ["ask", "memo"] + (["deal_lead", "financial", "legal", "commercial", "red_team", "guardrails",
@@ -247,6 +310,7 @@ def start_ask(deal_id: str, question: str, *, role: str | None = None, backgroun
             log.exception("Ask failed")
             run.emit({"type": "run_failed", "agent": "deal_lead", "error": str(e)})
         finally:
+            ask_slots.release()
             run.finish()
 
     if background:
