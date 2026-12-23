@@ -1,0 +1,81 @@
+{
+ "problems": [
+  {
+   "title": "Penhallow (largest wholesale customer) may terminate on 30 days' notice because of this buyout",
+   "what_is_wrong": "Clause 10.2 allows Penhallow to terminate on not less than 30 days' written notice, given at any time within six months after it becomes aware that any person has acquired Control of the Company; clause 10.4 also lets it cancel undelivered orders (other than own-design Products) without liability. Our majority purchase triggers that right, and clause 10.3 obliges the Company to notify Penhallow within five business days. Penhallow accounted for GBP 5.18m of FY25 revenue (35% of wholesale, 9.9% of the total), or about GBP 2.3m of gross profit at the 44% wholesale margin. The stated term to 31 December 2028 is therefore no protection, and SPA clause 5.1 contains no condition for a Penhallow waiver: a written waiver should be a condition precedent.",
+   "source_files": [
+    "04 Commercial/Penhallow Stores plc - Supply Agreement.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  },
+  {
+   "title": "Ember lamp failed safety testing with a risk of fatal shock, yet remains on sale; recall liability is unprovided for in the price",
+   "what_is_wrong": "Report PTL-25-1187 of 21 November 2025 records an overall FAIL and a SERIOUS risk: 8 of 12 samples failed cord anchorage and in 7 live parts touched the metal body, so that a user 'could receive a fatal electric shock'. It recommends stopping sale at once, notifying the Office for Product Safety and Standards without delay and considering a recall. 18,400 units were sold between March and October 2025 at GBP 38.00, so refunds alone could approach GBP 0.7m including VAT, before logistics, stock write-off, later sales and injury claims. The 10 December minutes record only that the report had arrived, that the lamp 'remains on sale' and is planned for the January campaign, and that four new colours were approved; stop-sale and notification should precede signing, with an uncapped specific indemnity.",
+   "source_files": [
+    "10 Product Compliance/Pennard Laboratories - Report PTL-25-1187.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx"
+   ]
+  },
+  {
+   "title": "HMRC customs duty demand of GBP 670,000 is omitted from debt and from the accounts",
+   "what_is_wrong": "HMRC's decision of 27 November 2025 finds that glazed tableware was wrongly declared as ornamental at 2% instead of 10%, and demands GBP 612,000 of duty plus GBP 58,000 of interest, GBP 670,000 in total. Interest continues to run and a penalty for a 'careless and prompted' error is still under consideration. The minutes confirm that 'no entry had been made in the accounts', and neither the vendor's 'complete list' of debt-like items nor SPA Schedule 2 Part A includes it; clause 1.2 defines Debt as the listed items 'and no other item'. It should be deducted from the price pound for pound, with a specific indemnity for any excess.",
+   "source_files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  },
+  {
+   "title": "The 10% duty rate is also a permanent cost which Adjusted EBITDA does not reflect",
+   "what_is_wrong": "HMRC requires these goods to be declared at 10% from the date of its letter. The additional 8 points cost GBP 208,800 on GBP 2.61m of imports in the ten months to October 2025, or about GBP 250,000 annualised. The vendor's bridge to GBP 7.3m contains no adjustment for this. At 8.0x, and unless prices are raised, that is about GBP 2.0m of enterprise value, separate from the historic demand.",
+   "source_files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "Bath flagship lease can be ended by the landlord from 29 September 2026 without compensation",
+   "what_is_wrong": "The term runs to 24 December 2033, but clause 10.2 allows the landlord, if it intends to demolish, reconstruct or substantially refurbish, to end the lease on any date on or after 29 September 2026 on six months' notice, which may be served before that date. Under clause 10.3 only prepaid rent is returned, and clause 11.1 excludes sections 24 to 28 of the Landlord and Tenant Act 1954, so there is no statutory right to renew. Bath is the largest shop: GBP 4.07m of revenue (18% of shops) and GBP 980,000 of the GBP 3.85m shop contribution. That is about 13% of Adjusted EBITDA, or GBP 7.8m of value at 8.0x; the landlord's intentions must be established and the break removed or priced.",
+   "source_files": [
+    "05 Property/Lease - 41 Cheverell Street Bath.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx"
+   ]
+  },
+  {
+   "title": "Brackenbury Seasonal Range revenue of GBP 1.16m was booked although every unsold item could be returned",
+   "what_is_wrong": "Schedule 2, paragraph 3 lets Brackenbury return any unsold Seasonal Range item up to 31 January following the Season, with 'no limit on the quantity' and no reason; the Company collects at its own cost and credits the full invoiced price. The whole GBP 1,160,000 invoiced in October to December 2025 is nevertheless in FY25 revenue, and GBP 1,392,000 including VAT sits in debtors, although the return right was still open at 31 December. At the 44% wholesale margin up to about GBP 510,000 of EBITDA (GBP 4.1m at 8.0x) is unproven, and I saw no returns adjustment in the vendor's bridge. Without these sales wholesale growth falls from 14.7% to 5.7%; we need the actual January 2026 returns and sell-through reports before accepting the figure.",
+   "source_files": [
+    "04 Commercial/Brackenbury Garden Centres - Wholesale Agreement 2025.docx",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "Shop colleagues are paid below the National Living Wage once compulsory unpaid time is counted",
+   "what_is_wrong": "Contract clause 3 pays 7.5 hours for a 09:15 to 17:15 shift, but handbook section 12 requires all colleagues to be in the shop by 09:00 and to stay until 17:30, and says that this time is 'not entered on the rota'. Eight hours worked for 7.5 paid reduces the Shop Colleague rate from GBP 12.35 to about GBP 11.58 against GBP 12.21 from April 2025, and from GBP 11.60 to about GBP 10.88 against GBP 11.44 before then. On 10,400 and 31,200 shifts the FY25 shortfall is about GBP 205,000, before employer on-costs. The practice has been written down since 1 April 2023, so arrears cover several years and carry a possible statutory penalty of up to 200% and public naming; a specific indemnity is required.",
+   "source_files": [
+    "07 People/Shop Colleague Contract and Handbook v6.docx",
+    "07 People/Payroll and Headcount Summary FY25.xlsx"
+   ]
+  },
+  {
+   "title": "Shop refresh add-back of GBP 510,000 is described as one-off but the programme is continuing",
+   "what_is_wrong": "The vendor adds back GBP 510,000 for refreshing Harrogate, Bristol, Leeds and Chester as a 'one-off programme completed in September 2025; not expected to recur'. On 10 December 2025, however, the board was told that 'Marylebone, York and Edinburgh were next'. With 14 shops this is an ordinary rolling cost of the estate. Removing it lowers Adjusted EBITDA from GBP 7.30m to GBP 6.79m and the price by about GBP 4.1m at 8.0x.",
+   "source_files": [
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "02 Corporate/Board Minutes - 10 December 2025.docx"
+   ]
+  },
+  {
+   "title": "Draft SPA leaves the Buyer without effective recourse for the problems already known",
+   "what_is_wrong": "The price is fixed at GBP 43.36m (clause 3.1), Debt is a closed list (clause 1.2), and the Sellers' liability for business warranties is capped at GBP 433,600, being 1% of the price (clause 9.1). There is no specific indemnity for the lamp, the wage arrears or the customs demand, and the tax covenant in clause 10.1 is itself 'subject to the limits in clause 9'. Warranties are qualified by disclosure, and warranty insurance ordinarily excludes matters known to the buyer, so the GBP 10m policy should not be relied on for these items. We should require uncapped or separately capped specific indemnities backed by a retention, and conditions on the Penhallow waiver and the lamp.",
+   "source_files": [
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  }
+ ],
+ "notes": "All 12 steps used. Not opened: Olaria manufacturing agreement (change of control, exclusivity, price), Northmoor facility and Q4 compliance certificate, trade mark and design schedule (ownership), insurance correspondence, litigation schedule (the minutes mention a Corvane claim), Unit 4 Stonebeck Park lease of 3 November 2025, stock report, statutory accounts, management accounts and budget, cap table and information memorandum. No comfort is given on any of them. The Castlegate to Aldermere change was checked: it is a novation of an existing customer, not a loss or a new win. Recall and wage figures are my estimates from the documents; warranty insurance exclusions and wage penalties are stated from general knowledge, and the policy itself was not seen."
+}

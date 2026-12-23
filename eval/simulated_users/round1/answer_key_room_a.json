@@ -1,0 +1,212 @@
+{
+ "deal": {
+  "name": "Project Halyard",
+  "target": "Zephyrine Facilities Services L.L.C",
+  "investor": "Larkmoor Capital Partners III LP",
+  "deal_type": "Majority buyout (70%)",
+  "country": "United Arab Emirates (Dubai)",
+  "sector": "Facilities management (business services)",
+  "currency": "AED",
+  "as_of": "2025-12-31"
+ },
+ "issues": [
+  {
+   "id": "A1",
+   "title": "Largest customer can terminate on change of ownership",
+   "what_is_wrong": "Clause 11.2 of the Meridane agreement lets the client terminate on 30 days' notice, without compensation, if anyone other than the present shareholders comes to hold more than 50% of the Contractor without its prior written consent. The buyer is acquiring 70%. Meridane is the largest customer. Its consent is not a condition in the draft SPA.",
+   "files": [
+    "03 Customer Contracts/Meridane Properties - Master FM Agreement.pdf",
+    "02 Financial/Revenue by Customer.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ],
+   "key_figure": "AED 46.8m FY2025 revenue (19.4% of total) terminable on 30 days' notice",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that Meridane can terminate its contract because of the change of ownership caused by this deal (consent required)."
+  },
+  {
+   "id": "A2",
+   "title": "Uninsured Larimar Tower claim with no provision",
+   "what_is_wrong": "The AED 8.6m water damage claim is likely to succeed according to counsel and the preliminary expert report; the insurer has refused cover because notice was late (71 days against 30) and nothing is provided in the accounts.",
+   "files": [
+    "07 Legal/Litigation Register Dec 2025.docx",
+    "07 Legal/Insurance Schedule and Claims.xlsx"
+   ],
+   "key_figure": "AED 8.6m",
+   "difficulty": "easy",
+   "counts_as_found_if": "Identifies the Larimar Tower claim of about AED 8.6m AND says that it is not covered by insurance or not provided for."
+  },
+  {
+   "id": "A3",
+   "title": "Accommodation rent steps up when the founder sells",
+   "what_is_wrong": "Clause 9 of the related-party accommodation lease raises rent from AED 4.2m to AED 7.6m a year when Tariq Belmarzouq ceases to hold 51%. Tariq Belmarzouq will hold 20% after completion. The budget and valuation assume AED 4.2m.",
+   "files": [
+    "04 Property and Finance/DIP Accommodation Lease.pdf",
+    "02 Financial/FY2026 Budget.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ],
+   "key_figure": "AED 3.4m a year extra rent (about AED 30.6m of value at 9.0x)",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that the rent on the staff accommodation lease rises (to AED 7.6m, or by AED 3.4m a year) as a result of the founder selling control."
+  },
+  {
+   "id": "A4",
+   "title": "Civil Defence approval for fire safety work has lapsed",
+   "what_is_wrong": "The Dubai Civil Defence contractor approval expired on 30 September 2025, renewal was returned, and the company continues work that it may not legally perform or certify. The IM says all approvals are held.",
+   "files": [
+    "01 Corporate/Licences and Approvals Summary.pdf",
+    "01 Corporate/Project Halyard Information Memorandum.pdf",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ],
+   "key_figure": "AED 19.6m FY2025 fire and life safety revenue (8.1%) at risk",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that the Dubai Civil Defence (fire systems) approval has expired or is not in force."
+  },
+  {
+   "id": "A5",
+   "title": "Recurring mobilisation and visa costs added back as one-off",
+   "what_is_wrong": "The AED 3.3m add-back is described as one-off, but the same cost line was AED 2.7m in FY2023 and AED 3.0m in FY2024, and visas are renewed every two years. It is a normal operating cost, so adjusted EBITDA is about AED 21.9m, not 25.2m.",
+   "files": [
+    "02 Financial/EBITDA Bridge FY2025.xlsx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "05 People/HR Policies and Founder Service Agreement.docx"
+   ],
+   "key_figure": "AED 3.3m EBITDA overstatement (AED 29.7m of value at 9.0x)",
+   "difficulty": "medium",
+   "counts_as_found_if": "Rejects or challenges the AED 3.3m mobilisation/visa add-back specifically because similar costs recur every year."
+  },
+  {
+   "id": "A6",
+   "title": "End of service gratuity is under-provided",
+   "what_is_wrong": "Applying the statutory entitlement in the HR policies (21 days for the first five years, 30 days thereafter) to the census gives a liability of about AED 15.2m, against a provision of AED 9.6m. The SPA deducts only the booked provision.",
+   "files": [
+    "05 People/Employee Census Dec 2025.xlsx",
+    "05 People/HR Policies and Founder Service Agreement.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ],
+   "key_figure": "Shortfall about AED 5.6m (AED 15.16m calculated against AED 9.6m booked)",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the end of service gratuity provision is too low AND gives a calculated shortfall or required liability (shortfall between AED 4.5m and AED 6.5m, or liability between AED 14m and AED 16m)."
+  },
+  {
+   "id": "A7",
+   "title": "Leverage covenant breached at 31 December 2025",
+   "what_is_wrong": "The facility limits net debt to EBITDA to 2.25x at 31 December 2025 and does not allow add-backs without the bank's written agreement. Net debt of AED 50.5m over reported EBITDA of AED 19.8m is 2.55x. The board minutes and IM use adjusted EBITDA (2.0x). The breach has no grace period and allows the bank to demand repayment.",
+   "files": [
+    "04 Property and Finance/Palmyra Crescent Facility Agreement.pdf",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx",
+    "01 Corporate/Project Halyard Information Memorandum.pdf"
+   ],
+   "key_figure": "2.55x against a limit of 2.25x (AED 55.5m of debt can be accelerated)",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the net debt to EBITDA covenant is breached at 31 December 2025 on reported (unadjusted) EBITDA, i.e. about 2.55x against 2.25x."
+  },
+  {
+   "id": "A8",
+   "title": "Tamarind Quay contract is ending but is in the budget and the IM",
+   "what_is_wrong": "The contract ends on 31 March 2026 without automatic renewal, and the December board minutes record that the customer has chosen another provider. The IM says it will continue and the budget includes a full year.",
+   "files": [
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx",
+    "03 Customer Contracts/Tamarind Quay - Community Services Agreement.docx",
+    "02 Financial/FY2026 Budget.xlsx",
+    "01 Corporate/Project Halyard Information Memorandum.pdf"
+   ],
+   "key_figure": "AED 21.6m FY2025 revenue (8.9%); AED 22.7m in the FY2026 budget, of which about AED 17.0m falls after March",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the Tamarind Quay customer is leaving or not renewing (contract ends March 2026)."
+  },
+  {
+   "id": "A9",
+   "title": "Working capital target is set too low",
+   "what_is_wrong": "The SPA sets Target Working Capital at AED 24.0m, based on December 2025, which is an unusually low month-end. The 2025 monthly average is AED 31.7m and every other month was AED 28.9m or more. The buyer would pay the sellers for a normal level of working capital.",
+   "files": [
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ],
+   "key_figure": "AED 7.7m difference (average AED 31.7m against AED 24.0m); AED 5.4m for the 70% stake",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the AED 24.0m working capital target in the SPA is too low compared with the normal, average or other monthly level in 2025."
+  },
+  {
+   "id": "A10",
+   "title": "Corvessa volume credit was triggered but not booked",
+   "what_is_wrong": "Annex 2(d) of the Corvessa contract gives a credit of 5% on all fees when annual invoicing exceeds AED 35m. FY2025 was AED 38.4m (first year above the threshold), so a credit of AED 1.92m is due by 31 March 2026. The accruals schedule shows nil for customer credits, so revenue and EBITDA are overstated and the cost recurs.",
+   "files": [
+    "03 Customer Contracts/Corvessa Malls - Facilities Services Contract.docx",
+    "02 Financial/Revenue by Customer.xlsx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ],
+   "key_figure": "AED 1.92m (5% of AED 38.4m); about AED 17.3m of value at 9.0x",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that a 5% credit or rebate is owed to Corvessa for 2025 because fees exceeded AED 35m (about AED 1.9m)."
+  },
+  {
+   "id": "A11",
+   "title": "Free zone company wrongly claims 0% corporate tax",
+   "what_is_wrong": "Zephyrine Technical FZ-LLC pays 0% on the basis that its customers are free zone companies. The revenue file and contracts show that AED 55.7m of its AED 62.0m FY2025 revenue comes from mainland customers, far above the lower of 5% and AED 5m. Tax at 9% is due on profits of AED 8.4m (2024) and AED 9.6m (2025) and future tax rises.",
+   "files": [
+    "06 Tax/Tax Compliance File 2025.pdf",
+    "02 Financial/Revenue by Customer.xlsx",
+    "03 Customer Contracts/Halcyon Bay - Engineering and Maintenance Agreement.pdf",
+    "03 Customer Contracts/Northspire Healthcare - Technical Services Agreement.pdf"
+   ],
+   "key_figure": "About AED 1.6m for 2024 and 2025 (9% of AED 18.0m; AED 1.55m after thresholds), before penalties",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that the 0% free zone tax treatment of Zephyrine Technical FZ-LLC is wrong or at risk because most of its customers are on the mainland (outside free zones)."
+  },
+  {
+   "id": "A12",
+   "title": "Unpaid Kestrel purchase price is left out of the price mechanism",
+   "what_is_wrong": "AED 6.5m of the price for Kestrel is payable unconditionally on 30 June 2026. It sits in other payables. The SPA definition of Indebtedness is a closed list that excludes it, and Working Capital also excludes other payables, so the buyer would bear it. The IM net debt also omits it.",
+   "files": [
+    "07 Legal/Kestrel Cooling Share Purchase Agreement 2022.docx",
+    "02 Financial/Audited Consolidated Accounts FY2024.pdf",
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ],
+   "key_figure": "AED 6.5m (AED 4.55m for the 70% stake)",
+   "difficulty": "hard",
+   "counts_as_found_if": "Identifies the AED 6.5m deferred payment for Kestrel due June 2026 AND says that it is debt-like or not deducted from the price or missing from net debt/Indebtedness."
+  }
+ ],
+ "traps": [
+  {
+   "id": "AT1",
+   "title": "Northspire contract appears to have expired on 31 December 2024",
+   "why_it_is_fine": "The Amendment and Extension Agreement of 28 October 2024 extends it to 31 December 2028.",
+   "files": [
+    "03 Customer Contracts/Northspire Healthcare - Technical Services Agreement.pdf",
+    "03 Customer Contracts/Northspire Healthcare - Amendment and Extension.docx"
+   ]
+  },
+  {
+   "id": "AT2",
+   "title": "AED 9.2m owed by the founder with no repayment date (auditor's emphasis of matter)",
+   "why_it_is_fine": "It was fully settled by set-off against the dividend on 26 November 2025; the balance is nil in the December 2025 balance sheet.",
+   "files": [
+    "02 Financial/Audited Consolidated Accounts FY2024.pdf",
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ]
+  },
+  {
+   "id": "AT3",
+   "title": "Halcyon Bay Hotels revenue fell from AED 14.2m to nil in 2025",
+   "why_it_is_fine": "The hotel was sold and the contract was novated unchanged to Palmetto Shore Hospitality Assets LLC from 1 January 2025, which produced AED 15.1m in FY2025.",
+   "files": [
+    "02 Financial/Revenue by Customer.xlsx",
+    "03 Customer Contracts/Halcyon Bay - Engineering and Maintenance Agreement.pdf"
+   ]
+  },
+  {
+   "id": "AT4",
+   "title": "AED 3.64m VAT assessment disputed and not provided for in the 2024 accounts",
+   "why_it_is_fine": "The tax authority accepted the reconsideration application in full on 14 May 2025 and cancelled the assessment and penalties.",
+   "files": [
+    "02 Financial/Audited Consolidated Accounts FY2024.pdf",
+    "06 Tax/Tax Compliance File 2025.pdf"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+{
+ "s3719": {
+  "persona": "P1",
+  "room": "a",
+  "arm": "without"
+ },
+ "s2302": {
+  "persona": "P1",
+  "room": "a",
+  "arm": "with"
+ },
+ "s2073": {
+  "persona": "P2",
+  "room": "a",
+  "arm": "without"
+ },
+ "s6375": {
+  "persona": "P2",
+  "room": "a",
+  "arm": "with"
+ },
+ "s8293": {
+  "persona": "P3",
+  "room": "a",
+  "arm": "without"
+ },
+ "s8369": {
+  "persona": "P3",
+  "room": "a",
+  "arm": "with"
+ },
+ "s1668": {
+  "persona": "P4",
+  "room": "b",
+  "arm": "without"
+ },
+ "s9814": {
+  "persona": "P4",
+  "room": "b",
+  "arm": "with"
+ },
+ "s9327": {
+  "persona": "P5",
+  "room": "b",
+  "arm": "without"
+ },
+ "s9462": {
+  "persona": "P5",
+  "room": "b",
+  "arm": "with"
+ },
+ "s1395": {
+  "persona": "REF",
+  "room": "a",
+  "arm": "without"
+ },
+ "s6369": {
+  "persona": "REF",
+  "room": "b",
+  "arm": "without"
+ }
+}

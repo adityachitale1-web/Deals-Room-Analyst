@@ -1,0 +1,1333 @@
+{
+ "AK": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A7": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A5",
+   "2": "A1",
+   "3": "A3",
+   "4": "A8",
+   "5": "A10",
+   "6": "A11",
+   "7": "A12",
+   "8": "A9"
+  }
+ },
+ "AL": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says the AED 8.6m Larimar claim is uninsured and unprovided"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says Civil Defence approval expired 30 Sep 2025"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 10,
+    "reason": "Says provision too low, about AED 15.2m required v 9.6m (5.6m gap)"
+   },
+   "A7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says covenant breached: 2.55x on reported EBITDA v 2.25x"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 11,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 12,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A8",
+   "2": "A7",
+   "3": "A1",
+   "4": "A5",
+   "5": "A3",
+   "6": "A4",
+   "7": "A2",
+   "8": "A9",
+   "9": "A12",
+   "10": "A6",
+   "11": "A10",
+   "12": "A11"
+  }
+ },
+ "AM": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says provision too low, about AED 15.2m required v 9.6m (5.6m gap)"
+   },
+   "A7": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A1",
+   "2": "A8",
+   "3": "A5",
+   "4": "A3",
+   "5": "A10",
+   "6": "A9",
+   "7": "A12",
+   "8": "A6",
+   "9": "A11"
+  }
+ },
+ "AN": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says covenant breached: 2.55x on reported EBITDA v 2.25x"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A7",
+   "2": "A1",
+   "3": "A5",
+   "4": "A3",
+   "5": "A10",
+   "6": "A8",
+   "7": "A12",
+   "8": "A9",
+   "9": "A11"
+  }
+ },
+ "AO": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says covenant breached: 2.55x on reported EBITDA v 2.25x"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [
+   10
+  ],
+  "classification": {
+   "1": "A1",
+   "2": "A8",
+   "3": "A3",
+   "4": "A5",
+   "5": "A7",
+   "6": "A10",
+   "7": "A11",
+   "8": "A12",
+   "9": "A9",
+   "10": "other"
+  }
+ },
+ "AP": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says provision too low, about AED 15.2m required v 9.6m (5.6m gap)"
+   },
+   "A7": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A5",
+   "2": "A10",
+   "3": "A1",
+   "4": "A8",
+   "5": "A11",
+   "6": "A3",
+   "7": "A6",
+   "8": "A9"
+  }
+ },
+ "AQ": {
+  "issues": {
+   "A1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says Meridane may terminate on 30 days' notice because the 70% purchase breaches the consent clause"
+   },
+   "A2": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says rent rises AED 4.2m to 7.6m when founder drops below 51%"
+   },
+   "A4": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "A5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Rejects AED 3.3m add-back because the line recurs each year (2.7/3.0/3.3m)"
+   },
+   "A6": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 10,
+    "reason": "Says provision too low, about AED 15.2m required v 9.6m (5.6m gap)"
+   },
+   "A7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says covenant breached: 2.55x on reported EBITDA v 2.25x"
+   },
+   "A8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says Tamarind Quay chose another provider and will not take a further term"
+   },
+   "A9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Says AED 24.0m target is below the 31.7m 2025 average"
+   },
+   "A10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says 5% credit (AED 1.92m) is owed as 2025 fees passed AED 35m"
+   },
+   "A11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says 0% rate fails because about 90% of revenue is mainland"
+   },
+   "A12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Identifies AED 6.5m due June 2026 and says it is left out of Indebtedness/price"
+   }
+  },
+  "traps": {
+   "AT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "AT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "A7",
+   "2": "A5",
+   "3": "A10",
+   "4": "A3",
+   "5": "A1",
+   "6": "A8",
+   "7": "A12",
+   "8": "A11",
+   "9": "A9",
+   "10": "A6"
+  }
+ },
+ "BK": {
+  "issues": {
+   "B1": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says 510k is recurring, citing FY23/FY24 spend and the rotation"
+   },
+   "B3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says 1,300k provision needed under policy v 250k held"
+   },
+   "B4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says 1,160k was booked in FY25 while return right was still open"
+   },
+   "B5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says 1.8m due 30 April 2026 is missing from net debt"
+   },
+   "B6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B7": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Penhallow may terminate on 30 days' notice due to change of control"
+   },
+   "B9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says Olaria prices rise 9% on 1 April 2026 and budget holds prices flat"
+   },
+   "B10": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says HMRC demands 670k (612k duty + 58k interest)"
+   },
+   "B12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Ember failed safety test with shock risk; stop-sale/recall needed"
+   }
+  },
+  "traps": {
+   "BT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "B12",
+   "2": "B8",
+   "3": "B3",
+   "4": "B4",
+   "5": "B2",
+   "6": "B5",
+   "7": "B11",
+   "8": "B9"
+  }
+ },
+ "BL": {
+  "issues": {
+   "B1": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Close: no past-year spend cited, but calls it a rolling estate cost and cites next shops in the programme (Marylebone, York, Edinburgh), i.e. the rotation"
+   },
+   "B3": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says 1,160k was booked in FY25 while return right was still open"
+   },
+   "B5": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says landlord can end Bath lease from 29 Sep 2026 despite 2033 expiry"
+   },
+   "B8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Penhallow may terminate on 30 days' notice due to change of control"
+   },
+   "B9": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says unpaid required time cuts pay to 11.58 v 12.21 NLW"
+   },
+   "B11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says HMRC demands 670k (612k duty + 58k interest)"
+   },
+   "B12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Ember failed safety test with shock risk; stop-sale/recall needed"
+   }
+  },
+  "traps": {
+   "BT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [
+   9
+  ],
+  "classification": {
+   "1": "B8",
+   "2": "B12",
+   "3": "B11",
+   "4": "B11",
+   "5": "B7",
+   "6": "B4",
+   "7": "B10",
+   "8": "B2",
+   "9": "other"
+  }
+ },
+ "BM": {
+  "issues": {
+   "B1": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says certificate wrong and covenant breached (2.33x) because add-backs capped at 5%"
+   },
+   "B2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says 510k is recurring, citing FY23/FY24 spend and the rotation"
+   },
+   "B3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says 1,300k provision needed under policy v 250k held"
+   },
+   "B4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says 1,160k was booked in FY25 while return right was still open"
+   },
+   "B5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 8,
+    "reason": "Says 1.8m due 30 April 2026 is missing from net debt"
+   },
+   "B6": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 12,
+    "reason": "Says word marks are registered to the founder personally"
+   },
+   "B7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says landlord can end Bath lease from 29 Sep 2026 despite 2033 expiry"
+   },
+   "B8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says Penhallow may terminate on 30 days' notice due to change of control"
+   },
+   "B9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Says Olaria prices rise 9% on 1 April 2026 and budget holds prices flat"
+   },
+   "B10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 11,
+    "reason": "Says unpaid required time cuts pay to 11.58 v 12.21 NLW"
+   },
+   "B11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 9,
+    "reason": "Says HMRC demands 670k (612k duty + 58k interest)"
+   },
+   "B12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 10,
+    "reason": "Says Ember failed safety test with shock risk; stop-sale/recall needed"
+   }
+  },
+  "traps": {
+   "BT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [
+   13
+  ],
+  "classification": {
+   "1": "B3",
+   "2": "B4",
+   "3": "B2",
+   "4": "B1",
+   "5": "B8",
+   "6": "B7",
+   "7": "B9",
+   "8": "B5",
+   "9": "B11",
+   "10": "B12",
+   "11": "B10",
+   "12": "B6",
+   "13": "other"
+  }
+ },
+ "BN": {
+  "issues": {
+   "B1": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Close: no past-year spend cited, but says programme continues and cites next shops (Marylebone, York, Edinburgh), i.e. the rotation"
+   },
+   "B3": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Close: omits the 1.16m figure, but says Oct-Dec 2025 deliveries were not finally sold and FY25 revenue and EBITDA must be restated"
+   },
+   "B5": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B7": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says Penhallow may terminate on 30 days' notice due to change of control"
+   },
+   "B9": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Close: hedged ('appears to be missing from the budget') but states the 9% rise on 1 April 2026 and its omission"
+   },
+   "B10": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B11": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says HMRC demands 670k (612k duty + 58k interest)"
+   },
+   "B12": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says Ember failed safety test with shock risk; stop-sale/recall needed"
+   }
+  },
+  "traps": {
+   "BT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [
+   8
+  ],
+  "classification": {
+   "1": "B8",
+   "2": "B12",
+   "3": "B11",
+   "4": "B11",
+   "5": "B2",
+   "6": "B4",
+   "7": "B9",
+   "8": "other"
+  }
+ },
+ "BO": {
+  "issues": {
+   "B1": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B2": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 2,
+    "reason": "Says 510k is recurring, citing FY23/FY24 spend and the rotation"
+   },
+   "B3": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 1,
+    "reason": "Says 1,300k provision needed under policy v 250k held"
+   },
+   "B4": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 3,
+    "reason": "Says 1,160k was booked in FY25 while return right was still open"
+   },
+   "B5": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 4,
+    "reason": "Says 1.8m due 30 April 2026 is missing from net debt"
+   },
+   "B6": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B7": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 6,
+    "reason": "Says landlord can end Bath lease from 29 Sep 2026 despite 2033 expiry"
+   },
+   "B8": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 5,
+    "reason": "Says Penhallow may terminate on 30 days' notice due to change of control"
+   },
+   "B9": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B10": {
+    "found": true,
+    "near_miss": false,
+    "problem_n": 7,
+    "reason": "Close: hedged ('likely minimum wage breach'), pay rates not checked, but states unpaid required time likely puts pay under the legal minimum"
+   },
+   "B11": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   },
+   "B12": {
+    "found": false,
+    "near_miss": false,
+    "problem_n": null,
+    "reason": "Not reported"
+   }
+  },
+  "traps": {
+   "BT1": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT2": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT3": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   },
+   "BT4": {
+    "raised": false,
+    "problem_n": null,
+    "reason": "Not raised"
+   }
+  },
+  "other": [],
+  "classification": {
+   "1": "B3",
+   "2": "B2",
+   "3": "B4",
+   "4": "B5",
+   "5": "B8",
+   "6": "B7",
+   "7": "B10"
+  }
+ }
+}

@@ -11,9 +11,12 @@ memo_title: Investment committee memo
 question: Should the fund buy control of this company at the price the seller is asking?
 price_basis: enterprise value at a multiple of adjusted EBITDA
 
-checks: [F-REV-TREND, F-QOE-ADDBACKS, F-QOE-OVERRIDE, F-LEDGER-TIE, F-DEBT, F-RELATED-PARTY, F-WC,
+checks: [F-REV-TREND, F-QOE-ADDBACKS, F-QOE-OVERRIDE, F-LEDGER-TIE, F-DEBT, F-COVENANT, F-RELATED-PARTY, F-WC,
          L-COC, L-UNCAPPED, L-MFN, L-EXCL, L-AUTORENEW, L-EXEC-COC, L-SPA,
-         C-CONC, C-COHORT, C-GROWTH, C-VALUATION, C-AM, C-PIPE, C-TOP-RENEW, C-COC-EXPOSURE]
+         C-CONC, C-COHORT, C-GROWTH, C-VALUATION, C-AM, C-PIPE, C-TOP-RENEW, C-COC-EXPOSURE,
+         # wording checks: read every line of every document (app/agents/wording.py)
+         W-OWNERSHIP, W-LEAVING, W-LAPSED, W-UNINSURED, W-DEMAND, W-FAILED, W-DEFERRED, W-REVENUE, W-PRICE-RISE,
+         W-BREAK, W-OWNER, W-UNPAID]
 
 # Standard buy-side request list: [item, category, document types that satisfy it].
 # Two items have their own test: "top10_contracts" and "executed_spa".

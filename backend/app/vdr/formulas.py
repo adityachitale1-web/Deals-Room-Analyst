@@ -117,9 +117,13 @@ class Workbook:
             up = self.cells.get((sheet, f"{get_column_letter(c.col)}{c.row - 1}")) if c.row > 1 else None
             down = self.cells.get((sheet, f"{get_column_letter(c.col)}{c.row + 1}"))
             pattern = None
-            if left and left.formula and right and right.formula:
+            if left and left.formula and right and right.formula and self._same_pattern(left, right) \
+                    and not (re.search(rf"\b{addr}\b", right.formula.replace("$", ""))
+                             and any(self._input_between(sheet, c, r) for r in (c.row - 1, c.row + 1))):
+                # the exception is a column of typed inputs that the next column reads
                 pattern = left
-            elif up and up.formula and down and down.formula:
+            elif up and up.formula and down and down.formula and (
+                    self._same_pattern(up, down) or self._derived_label(c)):
                 pattern = None  # column sandwich: no safe formula to copy, but still suspicious
                 found.append(self._override(c, None, "Typed number between formula cells in the same column"))
                 continue
@@ -132,6 +136,26 @@ class Workbook:
             if hit:
                 found.append(hit)
         return found
+
+    def _input_between(self, sheet: str, c: Cell, row: int) -> bool:
+        """The next row has the same shape: a typed number with a formula on each side, so the column holds inputs."""
+        at = lambda col: self.cells.get((sheet, f"{get_column_letter(col)}{row}"))  # noqa: E731
+        mid, sides = at(c.col), (at(c.col - 1), at(c.col + 1))
+        return bool(mid and mid.formula is None and isinstance(mid.raw, (int, float)) and all(x and x.formula for x in sides))
+
+    def _derived_label(self, c: Cell) -> bool:
+        """The row is a figure that should always be computed: a total, a margin, adjusted EBITDA."""
+        lab = self.cells.get((c.sheet, f"A{c.row}"))
+        return bool(lab and isinstance(lab.raw, str) and self.DERIVED.search(lab.raw))
+
+    @staticmethod
+    def _same_pattern(a: Cell, b: Cell) -> bool:
+        """The two neighbours hold one formula copied across, so a typed number between them breaks a pattern. Without
+        this, any input column that sits between two different calculated columns looks like an override."""
+        try:
+            return Translator(a.formula, origin=a.address).translate_formula(b.address) == b.formula
+        except Exception:  # noqa: BLE001 - an untranslatable formula proves nothing
+            return False
 
     DERIVED = re.compile(r"total|subtotal|adjusted|ebitda|gross (profit|margin)|net (income|profit|debt)|operating (profit|income)", re.I)
 

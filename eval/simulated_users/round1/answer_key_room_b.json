@@ -1,0 +1,216 @@
+{
+ "deal": {
+  "name": "Project Larkspur",
+  "target": "Hollin & Fenn Limited",
+  "investor": "Castellane Bridge Partners LLP",
+  "deal_type": "Majority buyout",
+  "country": "United Kingdom",
+  "sector": "Consumer and retail (own-brand homeware)",
+  "currency": "GBP",
+  "as_of": "2025-12-31"
+ },
+ "issues": [
+  {
+   "id": "B1",
+   "title": "Leverage covenant is breached at 31 Dec 2025 on the facility definition",
+   "what_is_wrong": "The compliance certificate tests net debt of 14.6m against Adjusted EBITDA of 7.3m (2.00x v 2.25x). The facility agreement caps exceptional add-backs at 5% of EBITDA and allows no other adjustment. Correct EBITDA is at most 5,980 x 1.05 = 6,279, so leverage is 2.33x (2.44x with no add-backs). That is an immediate Event of Default with no equity cure, and the certificate is itself incorrect.",
+   "files": [
+    "06 Banking/Northmoor Bank - Facility Agreement (2023).pdf",
+    "06 Banking/Compliance Certificate - Q4 2025.docx",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ],
+   "key_figure": "2.33x against a 2.25x limit (certificate says 2.00x)",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that the leverage covenant is breached (or the certificate is wrong and the true ratio exceeds 2.25x) because the facility agreement limits or excludes EBITDA add-backs used in the certificate."
+  },
+  {
+   "id": "B2",
+   "title": "Shop refresh cost added back as one-off recurs every year",
+   "what_is_wrong": "The 510k FY25 shop refresh is added back as a one-off, but 465k was spent in FY24 and 430k in FY23, the accounts describe a rolling 3 to 4 year rotation, and 540k is budgeted in FY26. It should not be added back: Adjusted EBITDA falls to 6.79m and enterprise value by about 4.08m at 8.0x.",
+   "files": [
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ],
+   "key_figure": "GBP 510k of EBITDA; about GBP 4.08m of enterprise value at 8.0x",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the shop refresh add-back (510k) is recurring, not one-off, citing spend in at least one other year or the rotation/budget."
+  },
+  {
+   "id": "B3",
+   "title": "Stock provision is far below the stated accounting policy",
+   "what_is_wrong": "Policy is 50% for stock held 12 to 24 months and 100% over 24 months. On the December 2025 ageing (1,640k and 480k) the provision should be 1,300k; only 250k is held (750k a year earlier). Stock, profit and net assets are overstated by 1,050k.",
+   "files": [
+    "03 Financial/Stock Report 31-12-25.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf"
+   ],
+   "key_figure": "GBP 1,050k shortfall (1,300k required v 250k held)",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the stock provision is too low against the accounting policy or ageing and quantifies a required provision of about 1.3m or a shortfall of about 1.05m."
+  },
+  {
+   "id": "B4",
+   "title": "Seasonal sales to Brackenbury booked although the goods can still be returned",
+   "what_is_wrong": "The Seasonal Range is supplied with an unlimited right to return unsold goods until 31 January 2026 for full credit. The accounting policy says such sales are recognised only when the right ends, but 1,160k invoiced October to December 2025 is in FY25 revenue. At the 44% wholesale margin about 510k of EBITDA is recognised early and may reverse.",
+   "files": [
+    "04 Commercial/Brackenbury Garden Centres - Wholesale Agreement 2025.docx",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ],
+   "key_figure": "GBP 1,160k of revenue; about GBP 510k of gross profit",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that Q4 2025 Brackenbury Seasonal Range revenue (about 1.16m) was recognised while the customer still had a right to return unsold goods; noting the return right alone without the revenue recognition or FY25 earnings effect does not count."
+  },
+  {
+   "id": "B5",
+   "title": "Loom & Larch deferred purchase price left out of debt",
+   "what_is_wrong": "1.8m of unconditional purchase price is payable in cash on 30 April 2026. It is not in the vendor net debt schedule or the closed list of Debt in the draft SPA, so the buyer would pay it on top of the price.",
+   "files": [
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ],
+   "key_figure": "GBP 1.8m payable 30 April 2026",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the 1.8m Loom & Larch deferred consideration is a debt-like item missing from net debt, the SPA debt schedule or the price calculation."
+  },
+  {
+   "id": "B6",
+   "title": "Core brand trade mark is owned by the founder, not the company",
+   "what_is_wrong": "The HOLLIN & FENN word marks (UK, EU and UK comparable) are registered to Marguerite Ashdown-Pell personally, with no assignment or written licence, although the information memorandum says the company owns the brand. Assignment is needed before or at completion.",
+   "files": [
+    "09 Legal and IP/Trade Mark and Design Schedule.xlsx",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ],
+   "key_figure": "3 word mark registrations (UK00002509117, EU009114820, UK00909114820) in the founder's name",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that the HOLLIN & FENN word mark is registered in the name of the founder personally and not the company."
+  },
+  {
+   "id": "B7",
+   "title": "Landlord can end the flagship Bath lease from September 2026",
+   "what_is_wrong": "The information memorandum shows the Bath lease running to December 2033. The lease lets the landlord end it for redevelopment on or after 29 September 2026 with six months notice and no compensation, and the 1954 Act protection is excluded. Bath is 18% of shop revenue (4,070k) and 980k of shop contribution.",
+   "files": [
+    "05 Property/Lease - 41 Cheverell Street Bath.pdf",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx"
+   ],
+   "key_figure": "Bath: GBP 4,070k revenue (18.0% of shops), GBP 980k contribution; landlord may end from 29 Sep 2026",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the landlord can end the Bath lease early (from 29 September 2026) before the stated 2033 expiry."
+  },
+  {
+   "id": "B8",
+   "title": "Penhallow can terminate on change of control",
+   "what_is_wrong": "The largest wholesale customer (5,180k, 35% of wholesale and 9.9% of total revenue) may terminate on 30 days notice at any time within six months of learning of a change of control, and may cancel undelivered orders. The deal triggers this right.",
+   "files": [
+    "04 Commercial/Penhallow Stores plc - Supply Agreement.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf"
+   ],
+   "key_figure": "GBP 5,180k revenue; 35% of wholesale; 30 days notice",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that Penhallow has a right to terminate its supply agreement because of a change of control such as this deal."
+  },
+  {
+   "id": "B9",
+   "title": "Contracted 9% price rise from the largest supplier is not in the budget",
+   "what_is_wrong": "Olaria prices rise by 9.0% on 1 April 2026 under Schedule 2. The FY26 budget holds all supplier prices flat with no selling price increase. On FY25 purchases of 6.2m the cost is about 558k a year; on the FY26 budgeted purchases about 439k falls in the nine months of FY26.",
+   "files": [
+    "04 Commercial/Olaria Vale Sereno - Manufacturing and Supply Agreement.pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ],
+   "key_figure": "About GBP 558k a year (9% x 6.2m); about GBP 439k in FY26",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the Olaria price rises 9% from 1 April 2026 and that the budget or forecast does not include it."
+  },
+  {
+   "id": "B10",
+   "title": "Shop colleagues are paid below the National Living Wage once unpaid time is counted",
+   "what_is_wrong": "The handbook requires every shop colleague to work from 09:00 to 17:30 although only 7.5 hours (09:15 to 17:15 less lunch) are paid. Pay of 7.5 x 12.35 = 92.63 over 8 hours is 11.58 an hour, below the 12.21 National Living Wage. The FY25 shortfall is about 205k over 41,600 shifts, with earlier years, penalties up to 200% and public naming on top. The information memorandum says everyone is paid above the minimum.",
+   "files": [
+    "07 People/Shop Colleague Contract and Handbook v6.docx",
+    "07 People/Payroll and Headcount Summary FY25.xlsx",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf"
+   ],
+   "key_figure": "GBP 11.58 effective v GBP 12.21 an hour; about GBP 205k arrears for FY25 before penalties",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that unpaid required time before opening and/or after closing takes shop colleague pay below (or puts it in breach of) the National Living/Minimum Wage."
+  },
+  {
+   "id": "B11",
+   "title": "HMRC customs demand of 670k not provided for",
+   "what_is_wrong": "HMRC decided that tableware from Jinhe was declared under the wrong class and demands 612k duty plus 58k interest. A penalty may follow, and the higher duty continues (about 209k on ten months of 2025). Nothing is booked in the accounts or treated as debt.",
+   "files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ],
+   "key_figure": "GBP 670k (612k duty + 58k interest)",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that HMRC has demanded about 670k (or 612k plus interest) of underpaid import duty."
+  },
+  {
+   "id": "B12",
+   "title": "Ember lamp failed safety testing and may need a recall",
+   "what_is_wrong": "The test house found a serious electric shock risk, recommended an immediate stop to sales, notification to the regulator and a possible recall. 18,400 lamps were sold at 38.00 including VAT (refund exposure up to about 699k), recall cost is not insured, and the product is still on sale with a wider launch planned.",
+   "files": [
+    "10 Product Compliance/Pennard Laboratories - Report PTL-25-1187.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf",
+    "09 Legal and IP/Insurance Summary and Insurer Correspondence.pdf"
+   ],
+   "key_figure": "18,400 units sold; about GBP 699k at retail price",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that the Ember lamp failed a safety test (electric shock risk) giving rise to a stop-sale, recall or regulatory exposure."
+  }
+ ],
+ "traps": [
+  {
+   "id": "BT1",
+   "title": "Corvane claim of 1.9m",
+   "why_it_is_fine": "The insurer has accepted cover without reservation, with a 5.0m limit including costs. The only cost to the company is the 25k excess, which has been paid.",
+   "files": [
+    "09 Legal and IP/Litigation Schedule - Jan 2026.docx",
+    "09 Legal and IP/Insurance Summary and Insurer Correspondence.pdf"
+   ]
+  },
+  {
+   "id": "BT2",
+   "title": "Warehouse lease ends on 24 March 2026",
+   "why_it_is_fine": "A signed, registered and unconditional reversionary lease gives a further 10 years from 25 March 2026 with 1954 Act protection. The new rent is in the budget.",
+   "files": [
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "05 Property/Lease dated 3 Nov 2025 - Unit 4 Stonebeck Park.pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ]
+  },
+  {
+   "id": "BT3",
+   "title": "Castlegate Home revenue drops to nil from July 2025",
+   "why_it_is_fine": "The customer was acquired by Aldermere and its contract was novated on 1 July 2025. Trade continues under the Aldermere account (980k + 1,070k = 2,050k v 1,920k in FY24), extended to December 2027 with a 1.9m yearly minimum.",
+   "files": [
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "01 Information Memorandum/Project Larkspur - Information Memorandum (Feb 2026).pdf",
+    "04 Commercial/Aldermere Retail Group - Deed 1 July 2025.pdf"
+   ]
+  },
+  {
+   "id": "BT4",
+   "title": "Kestrel Trade Finance charge over all assets shown as outstanding",
+   "why_it_is_fine": "The debt was repaid in full on 17 March 2023 and a deed of release was signed. Only the Companies House filing is missing. The accounts confirm that Northmoor is the only secured creditor.",
+   "files": [
+    "02 Corporate/Statutory Registers and Cap Table.xlsx",
+    "06 Banking/Northmoor Bank - Facility Agreement (2023).pdf",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf"
+   ]
+  }
+ ]
+}

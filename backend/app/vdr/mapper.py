@@ -63,7 +63,7 @@ DOC_TYPES: list[tuple[str, str, str, str]] = [
     ("tax_paper", "Tax", "Tax position or filing", r"tax position|tax memo|tax opinion|tax return|corporat(e|ion) tax|\bvat\b|tax computation|r&d (tax )?(credit|claim)|\brdec\b"),
     ("employee_roster", "HR", "Employee roster or census", r"roster|employee list|employee census|payroll|staff list"),
     ("headcount_summary", "HR", "Headcount summary", r"headcount"),
-    ("regulator_notice", "HR", "Regulator notice or penalty", r"notice|penalt|ministry|regulator|inspection"),
+    ("regulator_notice", "HR", "Regulator notice or penalty", r"notice of (?:violation|penalty|assessment|inspection)|penalt(?:y|ies) (?:notice|assessment)|ministry of|regulator'?s? (?:letter|notice|report)|inspection (?:report|notice)|fine notice"),
     ("board_minutes", "Corporate", "Board minutes", r"board minutes|minutes of (the )?(meeting of the )?board"),
     ("litigation_summary", "Legal", "Litigation and claims summary", r"litigation|claims summary|disputes"),
     ("insurance", "Legal", "Insurance policy or schedule", r"insurance|policy schedule"),
@@ -183,7 +183,7 @@ def _year_of(col: str) -> int | None:
     return y + 2000 if y < 100 else y
 
 
-def _scale(col: str, values: list) -> float:
+def _scale(col: str, values: list, sheet_unit: float | None = None) -> float:
     """Multiplier that turns a column into millions, read from its header (or its size when the header says nothing)."""
     if re.search(r"(^|_)(m|mn|mm|million|millions|m_aed|aed_m|usd_m|gbp_m|eur_m)(_|$)", col):
         return 1.0
@@ -191,6 +191,8 @@ def _scale(col: str, values: list) -> float:
         return 1e-3
     if re.search(r"(^|_)(bn|billion)(_|$)", col):
         return 1e3
+    if sheet_unit is not None:  # the unit written above the table
+        return sheet_unit
     nums = sorted(abs(float(v)) for v in values if isinstance(v, (int, float)))
     raw_cur = re.search(r"(^|_)(gbp|usd|eur|aed|sar|inr|sgd)(_|$)", col)
     if nums and (nums[len(nums) // 2] >= 1e5 or (raw_cur and nums[len(nums) // 2] >= 1e3)):  # raw currency units
@@ -227,7 +229,7 @@ def classify(file: str, title: str, head: str, kind: str, columns: list[str] | N
             continue
         # A spreadsheet is a customer list only if it has a customer (or payer) column and a revenue (or income) column.
         if t == "customer_list" and not (columns and any(re.search(CUSTOMER_COL, c) for c in columns)
-                                         and any(re.search(REVENUE_COL, c) for c in columns)):
+                                         and any(re.search(REVENUE_COL, c) or _year_of(c) for c in columns)):
             continue
         score = 4 * bool(re.search(pat, name)) + 2 * bool(ttl and re.search(pat, ttl)) + bool(re.search(pat, body))
         if score > best_score:
@@ -250,30 +252,30 @@ def _llm_classify(file: str, title: str, head: str) -> str | None:
         return None
 
 
-def map_columns(dataset: str, df_cols: list[str], sample: dict[str, list]) -> dict:
+def map_columns(dataset: str, df_cols: list[str], sample: dict[str, list], unit: float | None = None) -> dict:
     """Standard field -> source column (and, for by-year money fields, the latest two years)."""
     spec = DATASETS[dataset]["fields"]
     used: set[str] = set()
     out: dict[str, dict] = {}
     for field, f in spec.items():
         if f.get("by_year"):
-            cands = [(c, _year_of(c)) for c in df_cols if c not in used and (re.search(f["p"], c) or _year_of(c))
+            cands = [(c, _year_of(c)) for c in df_cols if c not in used and not re.search(r"budget|forecast|plan|growth|change|share|pct|%|of_total", c) and (re.search(f["p"], c) or _year_of(c))
                      and _year_of(c) and isinstance((sample.get(c) or [None])[0], (int, float))]
             if not cands:
                 plain = next((c for c in df_cols if c not in used and re.search(f["p"], c)
                               and isinstance((sample.get(c) or [None])[0], (int, float))), None)
                 if plain:
                     used.add(plain)
-                    out[f"{field}_current"] = {"column": plain, "scale": _scale(plain, sample.get(plain, []))}
+                    out[f"{field}_current"] = {"column": plain, "scale": _scale(plain, sample.get(plain, []), unit)}
                 continue
             cands.sort(key=lambda x: x[1])
             cur, *_ = cands[-1:]
-            out[f"{field}_current"] = {"column": cur[0], "year": cur[1], "scale": _scale(cur[0], sample.get(cur[0], []))}
+            out[f"{field}_current"] = {"column": cur[0], "year": cur[1], "scale": _scale(cur[0], sample.get(cur[0], []), unit)}
             used.add(cur[0])
             prior = [c for c in cands if c[1] < cur[1]]
             if prior:
                 p = prior[-1]
-                out[f"{field}_prior"] = {"column": p[0], "year": p[1], "scale": _scale(p[0], sample.get(p[0], []))}
+                out[f"{field}_prior"] = {"column": p[0], "year": p[1], "scale": _scale(p[0], sample.get(p[0], []), unit)}
                 used.add(p[0])
             continue
         col = next((c for c in df_cols if c not in used and re.search(f["p"], c)), None)
@@ -281,7 +283,7 @@ def map_columns(dataset: str, df_cols: list[str], sample: dict[str, list]) -> di
             used.add(col)
             out[field] = {"column": col}
             if f.get("money"):
-                out[field]["scale"] = _scale(col, sample.get(col, []))
+                out[field]["scale"] = _scale(col, sample.get(col, []), unit)
     return out
 
 
@@ -295,6 +297,28 @@ def _view_sql(dataset: str, table: str, cols: dict) -> str:
     return f'CREATE OR REPLACE VIEW std_{dataset} AS SELECT {", ".join(parts)} FROM "{table}"'
 
 
+# What a dataset must have before a sheet from a file of another type may stand in for it.
+KEY_FIELDS = {"customers": ("customer", "revenue_current"), "cohort": ("customer", "revenue_current", "revenue_prior"),
+              "roster": ("join_date", "basic_salary_month")}
+
+
+def _best_table(con, ds: str, docs: list[str], tables: dict, units: dict, strict: bool = False) -> tuple[str, str] | None:
+    """The sheet that fills the dataset's key fields best. A first sheet wins ties, so one-table files behave as before."""
+    best, score = None, 0.0
+    for d in docs:
+        for i, t in enumerate(tables[d]):
+            df_cols = [r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()]
+            sample = {c: [r[0] for r in con.execute(f'SELECT "{c}" FROM "{t}" WHERE "{c}" IS NOT NULL LIMIT 25').fetchall()] for c in df_cols}
+            cols = map_columns(ds, df_cols, sample, units.get(t))
+            keys = KEY_FIELDS.get(ds, ())
+            if strict and (not keys or not all(k in cols for k in keys)):
+                continue
+            s = 10 * sum(k in cols for k in keys) + len(cols) - 0.1 * i
+            if cols and s > score:
+                best, score = (d, t), s
+    return best
+
+
 def build_map(con, dataroom_root: Path, work_dir: Path, use_llm: bool = False) -> dict:
     """Classify documents and build the `std_*` views inside an open (writable) VDR connection."""
     override = {}
@@ -305,12 +329,16 @@ def build_map(con, dataroom_root: Path, work_dir: Path, use_llm: bool = False) -
                                  COALESCE((SELECT string_agg(text, ' ') FROM (SELECT text FROM blocks b
                                    WHERE b.doc_id=d.doc_id ORDER BY seq LIMIT 8)), '') AS head
                           FROM documents d""").fetchall()
-    tables = {doc_id: t for t, doc_id in con.execute("SELECT table_name, doc_id FROM table_acl").fetchall()}
+    tables: dict[str, list[str]] = {}
+    for t, doc_id in con.execute("SELECT table_name, doc_id FROM table_acl").fetchall():
+        tables.setdefault(doc_id, []).append(t)
+    units = dict(con.execute("SELECT table_name, to_millions FROM table_units").fetchall())
     types: dict[str, str | None] = {}
     for doc_id, file, title, kind, *_rest, head in docs:
         cols = None
         if doc_id in tables:
-            cols = [r[0] for r in con.execute(f'DESCRIBE "{tables[doc_id]}"').fetchall()]
+            sheets = [[r[0] for r in con.execute(f'DESCRIBE "{t}"').fetchall()] for t in tables[doc_id]]
+            cols = next((c for c in sheets if any(re.search(CUSTOMER_COL, x) for x in c) and any(re.search(REVENUE_COL, x) or _year_of(x) for x in c)), sheets[0])
         t = (override.get("documents") or {}).get(file) or classify(file, title or "", head, kind, cols)
         if t is None and use_llm:
             t = _llm_classify(file, title or "", head)
@@ -326,15 +354,16 @@ def build_map(con, dataroom_root: Path, work_dir: Path, use_llm: bool = False) -
         cands = [d for d, t in types.items() if t in spec["from"] and d in tables]
         if ov.get("file"):
             cands = [d for d, f, *_ in docs if f == ov["file"] and d in tables] or cands
-        if not cands:
+        pick = _best_table(con, ds, cands, tables, units) or (
+            None if ov.get("file") else _best_table(con, ds, [d for d in tables if types.get(d) not in ("business_plan",)], tables, units, strict=True))
+        if not pick:
             gaps.append(ds)
             continue
-        doc_id = cands[0]
-        table = tables[doc_id]
+        doc_id, table = pick
         df_cols = [r[0] for r in con.execute(f'DESCRIBE "{table}"').fetchall()]
         sample = {c: [r[0] for r in con.execute(f'SELECT "{c}" FROM "{table}" WHERE "{c}" IS NOT NULL LIMIT 25').fetchall()]
                   for c in df_cols}
-        cols = map_columns(ds, df_cols, sample)
+        cols = map_columns(ds, df_cols, sample, units.get(table))
         for field, col in (ov.get("columns") or {}).items():
             cols[field] = {"column": col, **({"scale": _scale(col, sample.get(col, []))}
                                              if DATASETS[ds]["fields"].get(field.split("_current")[0].split("_prior")[0], {}).get("money") else {})}

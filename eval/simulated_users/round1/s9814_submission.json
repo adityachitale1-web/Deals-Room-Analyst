@@ -1,0 +1,79 @@
+{
+ "problems": [
+  {
+   "title": "Penhallow Stores plc may terminate on 30 days' notice following the change of control",
+   "what_is_wrong": "Although the agreement is expressed to run to 31 December 2028, clause 10.2 entitles Penhallow to terminate on not less than 30 days' written notice, given at any time within six months after it becomes aware that any person has acquired Control of Hollin & Fenn. Clause 10.3 obliges the Company to notify the change within five business days, and clause 10.4 permits cancellation of undelivered orders without liability, save for Products made to Penhallow's own design. This acquisition will trigger the right, yet the only conditions in clause 5.1 of the draft SPA are the absence of a legal prohibition and a bank redemption statement. A written waiver from Penhallow should be a condition to Completion, failing which the price should reflect the exposure.",
+   "source_files": [
+    "04 Commercial/Penhallow Stores plc - Supply Agreement.pdf",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  },
+  {
+   "title": "Ember lamp failed safety testing with a risk of fatal electric shock and remains on sale",
+   "what_is_wrong": "Report PTL-25-1187 of 21 November 2025 records an overall FAIL: 8 of 12 samples failed the cord anchorage test, and in 7 of them live parts touched the metal lamp body. The laboratory assessed the risk as SERIOUS and recommended stopping sale at once, notifying the Office for Product Safety and Standards and considering a recall. 18,400 units were sold between March and October 2025 at GBP 38.00, being about GBP 699,000 at retail including VAT before recall costs and later sales. The board was told on 10 December only that a report had arrived; it recorded that the lamp remains on sale and approved four new colours. The products liability policy excludes the cost of recall and refunds. A stop-sale, regulatory notification, a specific indemnity and a price deduction are required.",
+   "source_files": [
+    "10 Product Compliance/Pennard Laboratories - Report PTL-25-1187.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "09 Legal and IP/Insurance Summary and Insurer Correspondence.pdf"
+   ]
+  },
+  {
+   "title": "HMRC customs demand of GBP 670,000 is omitted from Debt and from the accounts",
+   "what_is_wrong": "HMRC's decision of 27 November 2025 demands GBP 612,000 of additional duty and GBP 58,000 of interest, GBP 670,000 in total, for tableware misdeclared as ornamental ceramics from 1 December 2022 to 31 October 2025. Interest continues to run and a penalty for a 'careless and prompted' error remains under consideration. The minutes confirm that no entry was made in the accounts, and neither the vendor net debt schedule nor Part A of Schedule 2 to the SPA includes it, although clause 1.2 limits Debt to the listed items 'and no other item'. It should be deducted from the price in full, with an uncapped indemnity for penalties, further interest and imports after 31 October 2025.",
+   "source_files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  },
+  {
+   "title": "The higher import duty is a recurring cost which is not reflected in Adjusted EBITDA",
+   "what_is_wrong": "HMRC requires the Jinhe tableware to be declared at 10 per cent rather than 2 per cent from the date of its letter. On the GBP 2,610,000 customs value for the ten months to October 2025, about GBP 3.13 million annualised, the additional 8 points cost approximately GBP 250,000 a year. The vendor bridge to GBP 7,300,000 makes no adjustment for this. At 8.0 times the effect on enterprise value is approximately GBP 2.0 million, separate from the historic liability.",
+   "source_files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "Shop refresh add-back of GBP 510,000 is not a one-off cost",
+   "what_is_wrong": "The vendor bridge adds back GBP 510,000 for refreshing Harrogate, Bristol, Leeds and Chester as a 'one-off programme completed in September 2025; not expected to recur'. The board minutes of 10 December 2025 record, in answer to a question on the shop programme, that 'Marylebone, York and Edinburgh were next'. The programme is therefore continuing and the cost is an ordinary cost of running the shops. Removing it reduces Adjusted EBITDA from GBP 7,300,000 to GBP 6,790,000 and enterprise value by GBP 4,080,000 at 8.0 times.",
+   "source_files": [
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "02 Corporate/Board Minutes - 10 December 2025.docx"
+   ]
+  },
+  {
+   "title": "Brackenbury seasonal sales are on unlimited sale or return",
+   "what_is_wrong": "Under Schedule 2, paragraph 3, Brackenbury may return any unsold Seasonal Range item up to 31 January following the Season, with 'no limit on the quantity' and no reason required; paragraph 4 obliges the Company to collect at its own cost and credit the full invoiced price. Goods are invoiced on despatch (clause 5.1), but Seasonal invoices are payable only on 28 February after credits (clause 5.2). Accordingly the October to December 2025 deliveries were not finally sold at the 31 December 2025 Locked Box Date. The vendor bridge shows no returns adjustment, while trade debtors rose from GBP 3,150,000 to GBP 4,350,000. FY25 revenue and EBITDA should be restated for actual returns to 31 January 2026.",
+   "source_files": [
+    "04 Commercial/Brackenbury Garden Centres - Wholesale Agreement 2025.docx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "Contracted 9 per cent increase in stoneware prices from 1 April 2026 appears to be missing from the budget",
+   "what_is_wrong": "Schedule 2, paragraph 2 of the Olaria agreement increases the Unit Price of every item by 9.0 per cent on 1 April 2026 without further notice, with a further indexed change of up to 4 per cent on 1 April 2027. Clause 4.2 obliges the Company to buy at least 80 per cent of its stoneware from Olaria, so it cannot readily move supply before 31 March 2028. When asked about input costs, the CFO told the board that the FY26 budget 'used current supplier price lists'. The FY26 EBITDA budget of GBP 8.0 million, and the run-rate earnings being priced, therefore appear overstated.",
+   "source_files": [
+    "04 Commercial/Olaria Vale Sereno - Manufacturing and Supply Agreement.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx"
+   ]
+  },
+  {
+   "title": "The seller's draft SPA leaves the Buyer without adequate recourse for the known liabilities",
+   "what_is_wrong": "The price of GBP 43,360,000 is fixed under a locked box and Debt is a closed list, so omitted liabilities pass to the Buyer. Business warranty liability is capped at GBP 433,600 (1 per cent of the price), and the clause 10.1 tax covenant is expressed to be 'subject to the limits in clause 9'. There is no specific indemnity for the HMRC demand or the Ember lamp, and business warranties are given only at signing, as clause 8.1 repeats title warranties alone at Completion. The GBP 10,000,000 warranty policy should not be assumed to respond to matters already known to us. Specific uncapped indemnities, supported by a retention, and repetition of warranties are needed.",
+   "source_files": [
+    "11 Transaction/Project Larkspur - Draft SPA (v2 seller).docx"
+   ]
+  }
+ ],
+ "tool_feedback": {
+  "useful_1_to_5": 1,
+  "trust_1_to_5": 2,
+  "would_use_again": "no",
+  "what_helped": "The clause table correctly quoted the 1 per cent liability cap in the SPA, and the findings page was candid about what had not been assessed.",
+  "what_got_in_the_way": "The only high-severity finding was typed cost of sales figures in a spreadsheet. It reported no EBITDA bridge although it had classified the vendor QoE workbook, left the HMRC letter and the laboratory report unclassified, read the staff handbook as a regulator notice, and extracted Penhallow's assignment clause but not its change of control termination right.",
+  "one_thing_to_change": "Read every contract and official letter in full and put change of control rights, demands and safety failures first, with the wording quoted."
+ },
+ "notes": "I viewed two pages of the tool and opened ten source documents; I did not test the tool's question function or its exports. Not opened: both leases, the facility agreement and compliance certificate, litigation schedule, trade mark schedule, shop colleague contract and payroll, cap table, stock report, FY24 accounts, management accounts and budget, revenue by customer, and the information memorandum. Consequently I have not quantified Penhallow or Brackenbury revenue or annual Olaria purchases, have not seen the budget workbook itself (the Olaria point rests on the minutes), and have not checked note 5 of the FY24 accounts for earlier shop refresh costs. I do not raise the Corvane claim: the insurer accepted cover without reservation up to GBP 5,000,000, against a reserve of GBP 2,300,000, and states that a change in share ownership does not affect it. The Aldermere deed is a novation of the existing Castlegate Home account to a new owner, so it should not be treated either as a lost customer or as a new one."
+}
