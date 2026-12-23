@@ -1,0 +1,78 @@
+{
+ "problems": [
+  {
+   "title": "The Ember lamp failed its safety test, could kill someone, and is still on sale",
+   "what_is_wrong": "The test house report of 21 November 2025 gives an overall FAIL and rates the risk SERIOUS. In 8 of 12 lamps the cord moved too far, and in 7 of those live parts touched the metal body, which could give a fatal shock. It says stop sale at once, notify the regulator and consider a recall. 18,400 were sold from March to October 2025 at GBP 38, so refunds alone could be about GBP 0.7m including VAT, before handling, more recent sales and any injury claims. Yet on 10 December the board was told only that a report had arrived, kept the lamp on sale, planned a January campaign and approved four new colours; the accounts carry no provision. I would want sales stopped and the regulator told before we sign, with the seller paying for the recall.",
+   "source_files": [
+    "10 Product Compliance/Pennard Laboratories - Report PTL-25-1187.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ]
+  },
+  {
+   "title": "The biggest wholesale customer can walk away on 30 days' notice because of our purchase",
+   "what_is_wrong": "Penhallow bought GBP 5.18m in FY25, 35% of wholesale and about 10% of all sales. Clause 10.2 lets it end the agreement on 30 days' notice at any time within six months of learning that control has changed, and clause 10.4 lets it cancel most undelivered orders. At the average wholesale margin of 44% that is roughly GBP 2.3m of gross profit a year. It has no commitment to buy beyond accepted orders either (clause 3.2). A written waiver from Penhallow should be a condition of completing.",
+   "source_files": [
+    "04 Commercial/Penhallow Stores plc - Supply Agreement.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "Old stock is under-provided by about GBP 1.05m, which flatters FY25 profit",
+   "what_is_wrong": "The company's own policy, unchanged since 2017, is to write off 50% of stock held 12 to 24 months and 100% of anything older. At December 2025 those lines are GBP 1,640k and GBP 480k, so the provision should be GBP 1,300k. The books show only GBP 250k, down from GBP 750k a year earlier, although stock at cost rose from GBP 10.15m to GBP 11.25m. Stock and FY25 EBITDA are therefore about GBP 1.05m too high, worth about GBP 8.4m of price at 8 times. The ageing includes discontinued Ashdown glaze and slow Loom & Larch bedspreads and curtains.",
+   "source_files": [
+    "03 Financial/Stock Report 31-12-25.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "GBP 1.16m of Christmas sales to Brackenbury were booked while the customer could still send everything back",
+   "what_is_wrong": "Brackenbury can return any unsold Seasonal Range item for full credit until 31 January 2026, with no limit on quantity (Schedule 2, paragraph 3). The company booked all GBP 1,160k as FY25 sales on despatch in October to December, although its accounting policy says such goods stay in stock until the right to return has ended. At the average 44% wholesale margin, about GBP 0.5m of profit does not belong in FY25, or about GBP 4m of price at 8 times. The GBP 1,392k invoice balance (including VAT) is not due until 28 February and is reduced by returns. Core sales to the same customer fell from GBP 1,880k to GBP 1,190k; without the seasonal range, wholesale grew about 6%, not 14.7%.",
+   "source_files": [
+    "04 Commercial/Brackenbury Garden Centres - Wholesale Agreement 2025.docx",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf"
+   ]
+  },
+  {
+   "title": "Shop refresh is a normal yearly cost, not a one-off",
+   "what_is_wrong": "The seller adds back GBP 510k for refreshing Harrogate, Bristol, Leeds and Chester as a 'one-off programme' not expected to recur. The signed accounts say shops are redecorated in rotation every three to four years, with GBP 430k spent in FY23 and GBP 465k in FY24. The FY26 budget has another GBP 540k for Marylebone, York and Edinburgh. Anyone who has run shops knows this is upkeep: take the GBP 510k out of adjusted EBITDA, about GBP 4.1m of price at 8 times.",
+   "source_files": [
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ]
+  },
+  {
+   "title": "GBP 1.8m still owed for Loom & Larch is missing from net debt",
+   "what_is_wrong": "The company must pay the Loom & Larch sellers GBP 1.8m in cash on 30 April 2026, with no performance conditions. It is on the December 2025 balance sheet as 'Other creditors - Loom & Larch'. The seller's net debt of GBP 15,040k claims to be a complete list but leaves it out. The price for the shares should fall pound for pound by GBP 1.8m.",
+   "source_files": [
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "HMRC wants GBP 670k in back duty, and the higher duty carries on every year",
+   "what_is_wrong": "HMRC decided on 27 November 2025 that Jinhe bowls and plates were wrongly declared as ornaments at 2% duty instead of tableware at 10%. It demands GBP 612k of duty plus GBP 58k interest, and a penalty is still being considered. Nothing is booked in the accounts and it is not in the seller's net debt. The extra duty was GBP 208.8k for ten months of 2025, so about GBP 250k a year of profit goes too, about GBP 2m of price at 8 times; yet the FY26 budget has freight and duty falling from GBP 2,289k to GBP 2,210k. We need the GBP 670k treated as debt and an indemnity for the penalty and further interest.",
+   "source_files": [
+    "08 Tax/HMRC letter 27-11-2025.pdf",
+    "02 Corporate/Board Minutes - 10 December 2025.docx",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "The main stoneware supplier's price goes up 9% on 1 April 2026 and the budget ignores it",
+   "what_is_wrong": "The Olaria contract raises every unit price by 9.0% on 1 April 2026 with no further notice needed, then by up to 4% more in April 2027. The FY26 budget holds all supplier prices at December 2025 levels and plans no selling price increase. On budgeted Olaria purchases of GBP 6,510k that is about GBP 440k of missing cost in FY26 and about GBP 590k in a full year. Switching is hard, as the company must buy 80% of its stoneware from Olaria until March 2028. The GBP 8.0m budget profit should not be relied on.",
+   "source_files": [
+    "04 Commercial/Olaria Vale Sereno - Manufacturing and Supply Agreement.pdf",
+    "03 Financial/Management Accounts Dec-25 and FY26 Budget.xlsx"
+   ]
+  }
+ ],
+ "notes": "Taken together, the refresh, stock, Brackenbury and duty points bring FY25 adjusted EBITDA from GBP 7.3m to roughly GBP 5.0m before the Olaria increase; the Brackenbury and full-year duty figures are my estimates. I looked at Aldermere and am not raising it: it took over the Castlegate stores, so it is a continuing customer, not a lost or new one. Not opened: both leases (Bath is 18% of shop sales and GBP 980k of shop contribution, so its lease terms matter; the budget has Stonebeck Park rent at GBP 690k a year from 25 March 2026 and I have not checked the increase), bank facility and compliance certificate (lower profit may squeeze the covenants), payroll and shop colleague handbook (minimum wage and unpaid time), Corvane claim and insurance, trade marks and designs, share registers, information memorandum and the draft SPA (whether we get protection for the lamp, HMRC and stock)."
+}

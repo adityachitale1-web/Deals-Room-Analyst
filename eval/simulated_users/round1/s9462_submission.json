@@ -1,0 +1,70 @@
+{
+ "problems": [
+  {
+   "title": "Old stock is under-provided by about GBP 1.05m, which flatters FY25 profit",
+   "what_is_wrong": "The signed accounts say stock held 12 to 24 months is provided at 50% and anything over 24 months at 100%, unchanged since 2017. At 31 December 2025 there is GBP 1,640k aged 12 to 24 months and GBP 480k over 24 months, so the provision should be GBP 1,300k (820 + 480). The books hold only GBP 250k, down from GBP 750k a year earlier even though stock at cost rose from GBP 10,150k to GBP 11,250k. The shortfall of GBP 1,050k comes off FY25 EBITDA, worth about GBP 8.4m at the 8.0x multiple, and nobody mentions a change of policy in the EBITDA bridge.",
+   "source_files": [
+    "03 Financial/Stock Report 31-12-25.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "The GBP 510k shop refresh is a normal yearly cost, not a one-off",
+   "what_is_wrong": "The seller adds back GBP 510k for refreshing Harrogate, Bristol, Leeds and Chester as a 'one-off programme... not expected to recur'. The signed accounts show GBP 465k for four other shops in 2024 and GBP 430k for three others in 2023, and say shops are redecorated 'in rotation so that each is refreshed every three to four years'. This is what it costs to keep 14 shops looking right. Taking it out cuts Adjusted EBITDA of GBP 7,300k by GBP 510k, about GBP 4.1m of price at 8.0x.",
+   "source_files": [
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf"
+   ]
+  },
+  {
+   "title": "GBP 1.16m of Brackenbury Christmas sales were booked while the customer could still send everything back",
+   "what_is_wrong": "Under Schedule 2 of the August 2025 agreement Brackenbury can return any unsold Seasonal Range up to 31 January, with no limit and no reason, for full credit and with Hollin & Fenn paying for collection. All GBP 1,160k invoiced from October to December 2025 is in FY25 revenue, and GBP 1,392k including VAT was still unpaid at year end, not due until 28 February 2026. The company's own accounting policy says such sales count only when the right to return has ended, so none of it belongs in FY25. At the 44% wholesale margin that is about GBP 510k of profit, or about GBP 4.1m of price at 8.0x; we need the actual January returns.",
+   "source_files": [
+    "04 Commercial/Brackenbury Garden Centres - Wholesale Agreement 2025.docx",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx",
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf"
+   ]
+  },
+  {
+   "title": "GBP 1.8m still owed for Loom & Larch is missing from net debt",
+   "what_is_wrong": "The signed accounts (note 12) say GBP 1,800k of the GBP 4,200k Loom & Larch purchase price is payable in cash on 30 April 2026, with no performance condition. The seller's net debt schedule claims to be a 'complete list of debt and debt-like items' but shows only bank loans, cash and corporation tax, totalling GBP 15,040k. We would end up paying the seller's old bill. It should come off the equity price pound for pound, taking GBP 43,360k to GBP 41,560k before any other change.",
+   "source_files": [
+    "03 Financial/Hollin & Fenn Limited - Statutory Accounts FY24 (signed).pdf",
+    "03 Financial/Vendor QoE - EBITDA Bridge and Net Debt.xlsx"
+   ]
+  },
+  {
+   "title": "The biggest wholesale customer, Penhallow, can walk away on 30 days' notice because of our purchase",
+   "what_is_wrong": "Clause 10.2 lets Penhallow end the agreement on 30 days' written notice, at any time within six months of learning that someone has acquired control of Hollin & Fenn. Our majority buyout triggers that, and clause 10.4 lets it cancel most undelivered orders. Penhallow bought GBP 5,180k in FY25, 35% of wholesale and about 10% of all revenue, or roughly GBP 2.3m of gross profit at the average wholesale margin. Target volumes are not a commitment to buy either (clause 3.2), so we need a written waiver from Penhallow before completion.",
+   "source_files": [
+    "04 Commercial/Penhallow Stores plc - Supply Agreement.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx"
+   ]
+  },
+  {
+   "title": "The landlord can take back the Bath shop, the best in the chain, from September 2026",
+   "what_is_wrong": "Clause 10.2 of the Bath lease lets the landlord end it on any date from 29 September 2026 on six months' notice if it intends to demolish, reconstruct or substantially refurbish the building, and that notice can be served before then. No compensation is payable (10.3) and the tenant has given up its statutory right to renew (11.1), so the 2033 end date gives little comfort. Bath took GBP 4,070k in FY25, 18% of shop sales, and made GBP 980k of the GBP 3,850k total shop contribution. That contribution is worth about GBP 7.8m at 8.0x, so we need the landlord's plans, and a removed break or price protection.",
+   "source_files": [
+    "05 Property/Lease - 41 Cheverell Street Bath.pdf",
+    "03 Financial/Revenue by Channel and Customer FY23-FY25.xlsx"
+   ]
+  },
+  {
+   "title": "Shop staff work 30 minutes unpaid every shift, a likely minimum wage breach and back-pay bill",
+   "what_is_wrong": "The contract pays 7.5 hours for a 09:15 to 17:15 shift. Section 12 of the handbook requires every colleague to be in and ready by 09:00 and to stay until 17:30 for cashing up and the bag check, and says these routines 'are not entered on the rota'. That is 8 hours worked for 7.5 paid, so real hourly pay is 6.25% below the stated rate, in all shops since 1 April 2023. Anyone paid near the legal minimum is therefore likely to be under it, which means back pay, possible HMRC penalties and a higher wage bill in future; I have not checked actual pay rates, so the amount must be worked out and covered by a specific indemnity.",
+   "source_files": [
+    "07 People/Shop Colleague Contract and Handbook v6.docx"
+   ]
+  }
+ ],
+ "tool_feedback": {
+  "useful_1_to_5": 1,
+  "trust_1_to_5": 1,
+  "would_use_again": "no",
+  "what_helped": "The clause table quoted the 1% warranty cap in the draft SPA, and the findings page confirmed the 8.0x price basis. Everything I am reporting came from opening the documents myself.",
+  "what_got_in_the_way": "It said there was no EBITDA bridge, no revenue by customer and no debt schedule, when all three are in the data room. Its only high-severity finding was typed-in numbers in a spreadsheet, which tells me nothing about the business. It labelled the Brackenbury wholesale agreement a regulator notice and its clause table missed the Penhallow change of control right and the Bath landlord break.",
+  "one_thing_to_change": "Read every document properly and tell me in plain English what it means for the price. If it could not read a file, say so, rather than telling me the seller did not provide it."
+ },
+ "notes": "Taking the stock, shop refresh and Brackenbury points together, Adjusted EBITDA falls from GBP 7,300k to roughly GBP 5,230k, before the other points. Looked at and not raised: Castlegate's sales stopping in June 2025 is a transfer to Aldermere, which has a minimum of GBP 1.9m a year for 2026 and 2027, not a lost customer; the warehouse lease ending March 2026 has already been replaced by a 10-year lease at GBP 690k against GBP 640k. Not opened for lack of steps: Olaria supply agreement, bank facility and compliance certificate, HMRC letter, Pennard laboratory report, insurance and litigation papers, trade mark schedule, payroll summary, board minutes, cap table, management accounts and budget, information memorandum. I did not open the draft SPA; the tool quotes a cap on business warranty claims of GBP 433,600 (1% of price), which looks very low given the above and needs the lawyers to check, including whether warranty insurance is planned. Working capital also jumped from GBP 5,810k to GBP 8,160k, partly because of the stock and Brackenbury points, so do not accept it as the normal level without checking."
+}

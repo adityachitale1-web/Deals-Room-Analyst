@@ -25,9 +25,10 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from app.agents.toolbelt import belt, calc, ev_cells, ev_doc, ev_sql
+from app.agents.wording import WORDING, lines as wording_lines
 from app.rules import deal, has_rule, money, rule_ref, rules
 from app.tools import grid
-from app.tools.extract import first_number, money_after, table_value
+from app.tools.extract import first_number, money_after, table_value, unit_scale
 from app.vdr.ingest import connect
 from app.vdr.mapper import TYPE_LABEL, has, load_map
 
@@ -67,8 +68,33 @@ def find_in(types: str | list[str], pattern: str, note: str) -> dict | None:
     return None
 
 
+LOOKALIKE = [(r"customer|revenue", r"customer|client|revenue|sales"), (r"roster|headcount|gratuity", r"census|payroll|headcount|employee|staff"),
+             (r"ebitda", r"ebitda|qoe|quality of earnings|bridge"), (r"debt", r"net debt|balance sheet|management accounts|facility"),
+             (r"pipeline", r"pipeline|opportunit"), (r"ledger", r"ledger|trial balance")]
+
+
+def lookalikes(need: str) -> list[str]:
+    """Spreadsheets whose name or sheet names suggest they hold what a check needs, although they could not be mapped."""
+    rx = next((f for n, f in LOOKALIKE if re.search(n, need, re.I)), None)
+    if not rx:
+        return []
+    with connect() as con:
+        rows = con.execute("""SELECT d.file, string_agg(DISTINCT c.sheet, ' ') FROM documents d JOIN cells c USING (doc_id)
+                              WHERE d.is_latest AND d.duplicate_of IS NULL GROUP BY 1 ORDER BY 1""").fetchall()
+    by_name = [f for f, _ in rows if re.search(rx, f.replace("_", " "), re.I)]
+    return (by_name or [f for f, sheets in rows if re.search(rx, sheets or "", re.I)])[:2]
+
+
 def gap(title: str, needs: str, owner_hint: str = "") -> dict:
     """An honest 'not found in VDR' result, which becomes a request to the seller."""
+    near = lookalikes(title + " " + needs)
+    if near:   # say "I could not read it", never "the seller did not provide it"
+        names = ", ".join(near)
+        return {"title": f"Could not read {title} from {names}", "kind": "gap", "severity": "Low",
+                "claim": f"{names} looks like the right file, but the agents could not match its layout to what this check needs "
+                         f"({needs}), so this was not assessed. {owner_hint}".strip(),
+                "so_what": "Open the file yourself. This is a limit of the tool, not a missing document.",
+                "metric": {"unread": len(near)}, "evidence": [{"type": "gap", "note": "Not assessed: layout not recognised", "detail": names}]}
     return {"title": f"Not found in VDR: {title}", "kind": "gap", "severity": "Low",
             "claim": f"The data room has no {needs}, so this was not assessed. {owner_hint}".strip(),
             "so_what": "Ask the seller for it before relying on management's numbers in this area.",
@@ -130,13 +156,25 @@ def benchmark(metric_rx: str, note: str) -> tuple[dict | None, float | None]:
     return (e, e["rows"][0][1]) if e["rows"] else (None, None)
 
 
+def doc_scale(file: str) -> float:
+    """Multiplier from a document's table figures to millions: 0.001 when it says its amounts are in thousands."""
+    with connect() as con:
+        text = " ".join(r[0] or "" for r in con.execute(
+            "SELECT b.text FROM blocks b JOIN documents d USING (doc_id) WHERE d.file=? ORDER BY b.seq LIMIT 60", [file]).fetchall())
+    return unit_scale(text) or 1.0
+
+
 def line_amount(types: list[str], label: str, note: str) -> tuple[dict | None, float | None]:
     """An amount from a statement line ('Bank borrowings | 70.0 | 60.0') or a sentence ('a term loan of AED 60.0m')."""
     ev = find_in(types, label, note)
     if not ev:
         return None, None
     q = ev.get("quote") or ""
-    v = table_value(q) if "|" in q else money_after(q, label)
+    if "|" in q:
+        v = table_value(q)
+        v = v * doc_scale(ev["file"]) if v is not None else None
+    else:
+        v = money_after(q, label)
     return ev, v
 
 
@@ -180,6 +218,28 @@ def _ledger_revenue() -> tuple[dict | None, float | None]:
     return (led, abs(v)) if v else (None, None)   # ledgers often book revenue as a credit (negative)
 
 
+def partial_list(listed: float) -> tuple[dict, float, float, float] | None:
+    """The accounts' total revenue when the customer list covers clearly less of it (for example wholesale customers
+    only), as (evidence, latest, prior, list's share in %). None when the list is the whole business or nothing shows it."""
+    for wb in workbooks():
+        for r in grid.rows(wb):
+            if not re.fullmatch(r"\s*(?:total |net )?(?:revenue|turnover|sales)\s*", r.label, re.I) or len(r.numbers) < 2:
+                continue
+            head = grid.header(wb, r.sheet, r.row)
+            ys = {c: y for c, _n, _a in r.numbers if (y := grid._year(head.get(c))) and not re.search(r"budget|forecast|plan", head.get(c) or "", re.I)}
+            p, c = years()
+            now, was = next((x for x, y in ys.items() if y == c), None), next((x for x, y in ys.items() if y == p), None)
+            if not now or not was or len(set(ys.values())) != len(ys):
+                continue   # several columns per year: a monthly table, not annual totals
+            scale = grid.sheet_scale(wb, r.sheet)
+            tot, prev = r.num_at(now) * scale, r.num_at(was) * scale
+            if tot and prev and listed < 0.9 * tot:
+                return (ev_cells(wb, r.sheet, f"{r.values[0][2]}:{r.values[-1][2]}", "Total revenue in the accounts"), round(tot, 3), round(prev, 3),
+                        round(100 * listed / tot, 1))
+            return None
+    return None
+
+
 def f_rev_trend():
     p, c = years()
     if not has("customers", "revenue_current", "revenue_prior"):
@@ -191,9 +251,14 @@ def f_rev_trend():
     e = ev_sql("""SELECT ROUND(SUM(revenue_prior),1) AS prior_year, ROUND(SUM(revenue_current),1) AS latest_year
                   FROM std_customers""", f"Revenue {fy(p)} and {fy(c)}, customer list")
     a, b = e["rows"][0]
-    g = calc("change_pct", old=a, new=b)
-    ev = [e, g]
+    part = partial_list(b or 0)
     tie = ""
+    if part:
+        tie = f" The customer list covers only {money(b)} of this ({part[3]:g}%), so customer figures describe that part of the business."
+        listed, a, b = e, part[2], part[1]
+        e = part[0]
+    g = calc("change_pct", old=a, new=b)
+    ev = [e, g] + ([listed] if part else [])
     if has("ledger", "category", "amount"):
         led = ev_sql("SELECT ROUND(SUM(amount),1) AS revenue FROM std_ledger WHERE regexp_matches(lower(category), 'revenue|sales|turnover|income') AND NOT regexp_matches(lower(category), 'cost|cogs|expense|other income|finance|interest')",
                      f"{fy(c)} revenue in the general ledger")
@@ -242,12 +307,14 @@ def f_qoe_addbacks():
     br = grid.ebitda_bridge(wb) if wb else None
     if not br:
         return gap("EBITDA bridge", "quality of earnings workbook with an EBITDA bridge")
-    rep = br.start.num_at(br.amount_col)
+    rep = br.amount(br.start)
     e = ev_cells(wb, br.sheet, br.range, "Management's EBITDA bridge, with support references")
     items = br.items
     unsupported = [(n, v) for n, v, ok, cat, _ in items if not ok]
     forward = [(n, v) for n, v, ok, cat, _ in items if ok and re.search(FORWARD, f"{n} {cat or ''}", re.I)]
-    recurring = [(n, v) for n, v, ok, cat, _ in items if ok and (n, v) not in forward and re.search(RECURRING, n, re.I)]
+    history = {n for n, v, ok, cat, r in items if not re.search(r"exceptional|remuneration|salary|rent", n, re.I)
+               and (grid.earlier_years(wb, br, r) or grid.same_cost_before([w for w in workbooks() if w != wb], n))}
+    recurring = [(n, v) for n, v, ok, cat, _ in items if ok and (n, v) not in forward and (re.search(RECURRING, n, re.I) or n in history)]
     accepted = [(n, v) for n, v, ok, *_ in items if ok and (n, v) not in forward + recurring]
     mgmt = calc("bridge", start=rep, items={n: v for n, v, *_ in items}, label="Management adjusted EBITDA")
     dil_items = {n: v for n, v in accepted}
@@ -308,13 +375,13 @@ def f_qoe_override():
             parts.append(f"{o['sheet']}!{o['cell']} ({label}) is a typed {o['typed_value']:g} where a link or formula is expected")
         if re.search(r"adjusted ebitda", label, re.I):
             br = grid.ebitda_bridge(o["file"])
-            if br and br.end and br.end.num_at(br.amount_col) is not None:
-                val = br.end.num_at(br.amount_col)
+            if br and br.end and br.amount(br.end) is not None:
+                val = br.amount(br.end)
                 b = ev_cells(o["file"], br.sheet, grid.span(br.end, [br.amount_col]), "Adjusted EBITDA from the bridge formulas")
-                d = calc("change_pct", old=val, new=o["typed_value"])
+                d = calc("change_pct", old=val, new=o["typed_value"] * br.scale)
                 parts[-1] += f"; the bridge itself computes {money(val, 2)} ({d['result']:+g}%)"
                 ev += [b, d]
-                fs.append(fact("adjusted_ebitda_m", o["typed_value"], src(ev[0]), "management (QoE summary)", "claim"))
+                fs.append(fact("adjusted_ebitda_m", o["typed_value"] * br.scale, src(ev[0]), "management (QoE summary)", "claim"))
     up = sum(1 for o in ovs if o.get("expected_value") is None or o["typed_value"] > o["expected_value"])
     return {"title": f"{len(ovs)} hardcoded overrides in the seller's model", "kind": "risk",
             "severity": "High" if up else "Medium",
@@ -356,11 +423,38 @@ RP_LBL = r"(?:due to related part(?:y|ies)|amounts due to related parties|shareh
 CASH_LBL = r"cash and (?:cash )?equivalents|^cash\b|cash at bank"
 
 
+def _book_debt():
+    """Bank debt and cash from one sheet of a workbook: every borrowing line in the latest column."""
+    for wb in workbooks():
+        by_sheet: dict[str, list] = {}
+        for r in grid.rows(wb):
+            by_sheet.setdefault(r.sheet, []).append(r)
+        for sheet, rs in by_sheet.items():
+            debt = [r for r in rs if r.numbers and re.search(r"term loan|revolving|overdraft|" + DEBT_LBL, r.label, re.I)
+                    and not re.search(r"\btotal\b|\bnet\b|interest|finance (?:cost|charge)|repa(?:id|yment)|drawn|proceeds|related|shareholder|limit", r.label, re.I)]
+            cash = next((r for r in rs if r.numbers and re.search(CASH_LBL + r"|cash and bank", r.label, re.I)), None)
+            if not debt or not cash:
+                continue
+            col = grid.latest_column(debt[0], grid.header(wb, sheet, debt[0].row))
+            scale = grid.sheet_scale(wb, sheet)
+            vals = [abs(r.num_at(col)) * scale for r in debt if r.num_at(col) is not None]
+            c = cash.num_at(col)
+            if not vals or c is None:
+                continue
+            return (ev_cells(wb, sheet, f"{debt[0].values[0][2]}:{debt[-1].values[-1][2]}", "Bank borrowings"), round(sum(vals), 6),
+                    ev_cells(wb, sheet, f"{cash.values[0][2]}:{cash.values[-1][2]}", "Cash"), round(abs(c) * scale, 6))
+    return None
+
+
 def f_debt():
     acc = ["audited_accounts", "management_accounts"]
-    loan, bank = line_amount(acc, DEBT_LBL, "Bank borrowings")
+    loan, bank = line_amount(acc, r"^(?!.*(?:finance (?:cost|expense|charge)|interest|repayment|proceeds|drawdown)).*" + DEBT_LBL, "Bank borrowings")
+    bank = abs(bank) if bank is not None else None
     rp, sh = line_amount(acc, RP_LBL, "Loans from related parties")
     cash_ev, cash = line_amount(acc, CASH_LBL, "Cash")
+    book = _book_debt()
+    if book:   # the latest balance sheet in a workbook beats last year's signed accounts
+        loan, bank, cash_ev, cash = book
     if bank is None and sh is None:
         return gap("debt schedule", "balance sheet or debt schedule showing borrowings")
     nd = calc("total", values=[bank or 0, sh or 0, -(cash or 0)])
@@ -374,6 +468,55 @@ def f_debt():
             "metric": {"net_debt_m": nd["result"], "shareholder_loan_m": sh or 0, "bank_debt_m": bank or 0},
             "evidence": [x for x in [loan, rp, cash_ev, coc, nd] if x],
             "facts": facts(fact("net_debt_m", nd["result"], src(loan or rp), "audited accounts"))}
+
+
+RATIO = r"(\d{1,2}(?:\.\d{1,2})?)\s*(?:x\b|times|:\s*1|to 1)?"
+
+
+def f_covenant():
+    """Debt covenant on earnings as reported. Lenders often limit or refuse add-backs, so headroom on the seller's
+    adjusted EBITDA may not exist on the definition in the loan agreement."""
+    book = _book_debt()
+    br = wb = None
+    for wb in workbooks():
+        br = grid.ebitda_bridge(wb)
+        if br:
+            break
+    if not book or not br or not br.amount(br.start):
+        return None
+    limit = ev = None
+    for x in wording_lines():
+        if x.file not in files_of("debt_agreement") + files_of("covenant_compliance") or \
+                not re.search(r"debt\b.{0,30}(?:to|/|:).{0,20}ebitda|leverage", x.text + " " + x.context, re.I):
+            continue
+        if not re.search(r"(?:not |no )(?:more|greater|exceed|higher)|maximum|exceed|at most", x.text + " " + x.context, re.I):
+            continue
+        year = re.search(r"\b20\d\d\b", period_end())
+        said = re.search(r"(?:(?:more|greater|higher) than|maximum(?: of)?|exceed|at most)\D{0,20}(\d{1,2}\.\d{1,2})", x.text, re.I)
+        if not said and x.file not in files_of("debt_agreement"):
+            continue   # a certificate lists past results; only its stated limit counts
+        if not said and x.context and year and year.group() not in x.text and re.search(r"20\d\d", x.context):
+            continue   # a table of test dates: read the row for the balance sheet date
+        nums = [float(n) for n in re.findall(r"(?<![\d.,-])" + RATIO, re.sub(r"\d{1,2} [A-Z][a-z]+ 20\d\d", "", x.text)) if 1 < float(n) < 10 and "." in n]
+        if nums or said:
+            limit, ev = (float(said.group(1)) if said else nums[0]), x.ev
+            break
+    if not limit:
+        return None
+    loan, bank, cash_ev, cash = book
+    rep, adj = br.amount(br.start), br.amount(br.end) if br.end else None
+    nd = calc("total", values=[bank, -cash])
+    on_rep = calc("multiple", value=nd["result"], base=rep)
+    if on_rep["result"] <= limit:
+        return None
+    on_adj = round(nd["result"] / adj, 2) if adj else None
+    return {"title": f"Leverage is {on_rep['result']}x on reported EBITDA, above the {limit:g}x covenant", "kind": "risk", "severity": "High",
+            "claim": f"Net debt of {money(nd['result'])} is {on_rep['result']}x reported EBITDA of {money(rep)}, against a limit of {limit:g}x."
+                     + (f" It is {on_adj}x on the seller's adjusted EBITDA of {money(adj)}." if adj else "")
+                     + " Read the loan's definition of EBITDA to see which add-backs the lender accepts.",
+            "so_what": "If the lender does not accept the add-backs the covenant is breached, and the bank can demand repayment.",
+            "metric": {"leverage_reported_x": on_rep["result"], "covenant_x": limit},
+            "evidence": [ev, loan, cash_ev, ev_cells(wb, br.sheet, br.range, "Reported and adjusted EBITDA"), on_rep]}
 
 
 def f_related_party():
@@ -757,10 +900,16 @@ def c_concentration():
     top10, largest = e["rows"][-1][4], e["rows"][0][3]
     bench, peer = benchmark("top-?10|top ten|concentration", "Peer benchmark: top 10 share")
     note = find_in(["audited_accounts"], r"ten largest|top (?:10|ten) customers|largest customer", "Accounts: concentration note")
+    total = sum(r[2] for r in e["rows"]) / top10 * 100 if top10 else 0
+    part = partial_list(total)
+    if part:   # restate against the whole business, not the part of it the list covers
+        top10, largest = round(top10 * part[3] / 100, 1), round(largest * part[3] / 100, 1)
+        note = part[0]
     sev = "High" if top10 >= 50 or largest >= 15 else "Medium" if top10 >= 30 else "Low"
     return {"title": f"Top 10 customers are {top10}% of revenue; the largest alone is {largest}%", "kind": "risk", "severity": sev,
             "claim": f"The 10 largest customers hold {top10}% of {fy(years()[1])} revenue" + (f", against a peer median of {peer:g}%" if peer else "")
-                     + f". {e['rows'][0][1]} alone is {largest}%." + (" The accounts' concentration note agrees." if note else ""),
+                     + f". {e['rows'][0][1]} alone is {largest}%." + (f" The customer list covers {part[3]:g}% of total revenue; these shares are of the total." if part
+                        else " The accounts' concentration note agrees." if note else ""),
             "so_what": "Losing one or two of these accounts would dent revenue materially.",
             "metric": {"top10_pct": top10, "largest_pct": largest, "peer_pct": peer},
             "evidence": [x for x in [e, bench, note] if x],
@@ -1090,6 +1239,8 @@ CHECKS: list[Check] = [
           question="Reconcile EBITDA in the management accounts to the general ledger and the audited accounts."),
     Check("F-DEBT", "financial", "Net debt and debt-like items", f_debt,
           question="Confirm all debt and debt-like items, and each lender's position on a change of control."),
+    Check("F-COVENANT", "financial", "Debt covenant on reported earnings", f_covenant,
+          question="Provide the loan's definition of EBITDA and the lender's written acceptance of any add-back in the covenant test."),
     Check("F-RELATED-PARTY", "financial", "Related-party leases and loans", f_related_party,
           question="Will related-party leases move to market terms before closing, and will related-party loans be waived or repaid?"),
     Check("F-WC", "financial", "Working capital and collections", f_wc,
@@ -1138,6 +1289,7 @@ CHECKS: list[Check] = [
           question="Provide monthly revenue by customer for three years, with churned and expansion revenue separated."),
 ]
 
+CHECKS += [Check(i, owner, title, run, question=q) for i, owner, title, q, run in WORDING]
 BY_ID = {c.id: c for c in CHECKS}
 
 

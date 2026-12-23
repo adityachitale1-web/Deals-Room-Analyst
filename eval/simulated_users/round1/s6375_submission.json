@@ -1,0 +1,102 @@
+{
+ "problems": [
+  {
+   "title": "Biggest customer can walk because we bought it",
+   "what_is_wrong": "Meridane is AED 46.8m, 19.4% of FY2025 revenue. Clause 11.2: if a new holder goes over 50% without its prior written consent, given or refused 'in its absolute discretion', it can leave on 30 days' notice at any time in the next 12 months, no compensation. We are buying 70%. The draft SPA conditions list the bank and the DET, not Meridane. No consent, no completion.",
+   "source_files": [
+    "03 Customer Contracts/Meridane Properties - Master FM Agreement.pdf",
+    "02 Financial/Revenue by Customer.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ]
+  },
+  {
+   "title": "Third-largest customer is already gone",
+   "what_is_wrong": "Tamarind Quay, AED 21.6m or 8.9% of revenue, wrote on 9 December 2025 that it has picked another provider and will not renew. It is buried under 'Operations' in the 18 December minutes, with 310 staff to hand over. At the group's 17.5% gross margin that is about AED 3.8m of profit, roughly AED 34m of price at 9x (my estimate; no contract margin seen). The price is still 9x 2025 EBITDA with it in.",
+   "source_files": [
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx",
+    "02 Financial/Revenue by Customer.xlsx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ]
+  },
+  {
+   "title": "Founder is our landlord and the rent jumps AED 3.4m when he sells",
+   "what_is_wrong": "Staff housing is leased from Belmarzouq Real Estate at AED 4.2m a year. Clause 9.2 lifts it to AED 7.6m once Tariq Belmarzouq falls below 51%; the SPA takes him to 20%. That is AED 3.4m a year off EBITDA, AED 30.6m at 9x, and it is not in the bridge. No early exit, no right to renew after 2028. Waive it or cut the price.",
+   "source_files": [
+    "04 Property and Finance/DIP Accommodation Lease.pdf",
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "02 Financial/EBITDA Bridge FY2025.xlsx"
+   ]
+  },
+  {
+   "title": "AED 3.3m 'one-off' mobilisation cost happens every year",
+   "what_is_wrong": "The bridge adds back AED 3.3m of recruitment and visa cost as 'not expected to repeat'. The same P&L line was AED 2.7m in 2023, 3.0m in 2024 and 3.3m in 2025, and the detail shows spend in nearly every month. It is a running cost of a labour business. Strike it: AED 29.7m of price at 9x.",
+   "source_files": [
+    "02 Financial/EBITDA Bridge FY2025.xlsx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "08 Transaction/Draft Share Purchase Agreement.docx"
+   ]
+  },
+  {
+   "title": "Bank covenant was breached at year end",
+   "what_is_wrong": "The facility caps Net Debt to EBITDA at 2.25x at 31 December 2025, with no add-backs unless the bank agreed in writing before year end. AED 50.5m over reported EBITDA of AED 19.8m is 2.55x. That is an Event of Default with no grace period, and the bank can call AED 55.5m. The CFO told the board things were normal at 'two times adjusted EBITDA'. I saw no waiver; get one before signing.",
+   "source_files": [
+    "04 Property and Finance/Palmyra Crescent Facility Agreement.pdf",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx"
+   ]
+  },
+  {
+   "title": "Corvessa rebate of AED 1.92m is not booked",
+   "what_is_wrong": "Annex 2(d): once a year's invoices pass AED 35m, Corvessa gets 5% back on the whole amount, not just the excess. FY2025 was AED 38.4m, so AED 1.92m is due by 31 March 2026. The accrual line 'Customer credit notes and discounts' is zero. EBITDA is overstated by AED 1.92m, AED 17.3m at 9x, and we would inherit the credit note.",
+   "source_files": [
+    "03 Customer Contracts/Corvessa Malls - Facilities Services Contract.docx",
+    "02 Financial/Revenue by Customer.xlsx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ]
+  },
+  {
+   "title": "Free zone 0% tax claim does not stand up",
+   "what_is_wrong": "Zephyrine Technical paid 0% because management told the tax adviser its customers are free zone companies. They are not: only Bluefennel (AED 3.7m) and Quillon (AED 2.6m) are, so AED 55.7m of its AED 62.0m revenue is mainland, against a limit of the lower of 5% and AED 5m. At 9% on profits of AED 8.4m and 9.6m, about AED 1.6m is unpaid for 2024-2025 before penalties, and the 0% rate is lost for four more years. The adviser says it never checked the customer list.",
+   "source_files": [
+    "06 Tax/Tax Compliance File 2025.pdf",
+    "02 Financial/Revenue by Customer.xlsx"
+   ]
+  },
+  {
+   "title": "AED 6.5m still owed for Kestrel, and it lands on us",
+   "what_is_wrong": "The 2022 purchase left AED 6.5m payable on 30 June 2026, fixed, with 8% interest if late. The draft SPA's closed list of Indebtedness leaves it out and says 'No other liability of the Group is Indebtedness'; other payables are outside Working Capital too. So the price ignores it. Add it to debt: AED 6.5m off equity, AED 4.55m off our 70%.",
+   "source_files": [
+    "07 Legal/Kestrel Cooling Share Purchase Agreement 2022.docx",
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx"
+   ]
+  },
+  {
+   "title": "Working capital target is set at the year's low point",
+   "what_is_wrong": "The SPA target is AED 24.0m, based on December's AED 24.1m. The 2025 monthly average is AED 31.7m and the September high was AED 34.2m. December fell AED 7.3m in one month: payables rose from AED 32.1m to 36.1m after the board was told supplier payment runs would be 'reviewed'. Set the target near AED 31.7m or we pay about AED 7.7m extra for normal working capital, and the flattered cash too.",
+   "source_files": [
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "02 Financial/Management Accounts FY2023-FY2025.xlsx",
+    "01 Corporate/Board Minutes Sep-Dec 2025.docx"
+   ]
+  },
+  {
+   "title": "Warranties will not cover what is in this data room",
+   "what_is_wrong": "Clause 7.2 limits warranties by anything fairly disclosed in the data room, and the clause 10 tax cover has the same carve-out and pays only 70%. The seller can say the tax, rent, rebate and covenant problems were all disclosed. The contracts warranty is only 'so far as the Sellers are aware'. We need specific indemnities for tax, the rebate and the covenant, or a lower price.",
+   "source_files": [
+    "08 Transaction/Draft Share Purchase Agreement.docx",
+    "06 Tax/Tax Compliance File 2025.pdf"
+   ]
+  }
+ ],
+ "tool_feedback": {
+  "useful_1_to_5": 1,
+  "trust_1_to_5": 1,
+  "would_use_again": "no",
+  "what_helped": "It pulled the 9.0x and AED 25.2m price basis out of the draft SPA. That is about it. I only opened the findings page.",
+  "what_got_in_the_way": "It said net debt is 'AED -10,600.0m', off by a thousand and the wrong sign, using a finance cost as debt, while quoting the right AED 50.5m beneath. It said there was no revenue by customer; the file is there. It passed the add-backs as supported when the biggest one recurs every year. Its one high-severity finding was typed-in cells.",
+  "one_thing_to_change": "Read the customer, contract and lease files and say what each problem costs in price. Do not show me a number that is obviously absurd."
+ },
+ "notes": "Out of steps. Not opened: employee census and HR policies (is the AED 9.6m end of service provision enough?), Northspire agreement and amendment, Halcyon Bay agreement (AED 14.2m in 2024, nil in 2025, while Palmetto Shore appears as new at AED 15.1m: check if it is the same work), Tamarind contract, licences (can the free zone company work on the mainland?), litigation, insurance, FY2026 budget, audited accounts, IM, share register. The 9x effects are separate estimates; do not add them blindly."
+}

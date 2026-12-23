@@ -61,3 +61,15 @@ Setting up the first with-agent session found a failure: on both new rooms the a
 had a title above its table. A user would have got nothing from the agent at all. That is reported as a result of this test.
 Only the crash is fixed (`_load_sheet_table` in `backend/app/vdr/ingest.py`); no check, wording or page is changed. The app is
 frozen again at this commit for every session. The answer keys are still sealed.
+
+## Round 2: rules fixed before the retest (23 Dec 2026)
+Round 1 is reported in `round1/RESULTS.md` and is not replaced by this round. The causes it exposed were then fixed.
+- **Rooms A and B were used to find and check the fixes, so the app's score on them is not evidence** and is not quoted as such.
+- **Room C** (US precision components buyout, 24 documents, 12 issues, 4 traps) was written by a separate AI author before the
+  fixes and has not been opened by the builder. SHA-256 of its answer key:
+  `45a8150592c2d0dca1f84b38fb3e224d3936d4b9c78bcebcdd000fc8d53ad3de`.
+- The app is frozen at the commit that adds this section. If it crashes on room C, that is the result; no fix is made first.
+- **Step 1, the app alone:** its findings on room C are marked against the key with the same strict sentences by a separate
+  scorer. **Gate:** if it finds fewer than 3 of 12, the user sessions are not run and that is the reported result.
+- **Step 2, users:** the same five personas, both arms, all on room C, same prompts, limits, counting and blind scoring: 10 sessions.
+- Extra limit: one room, so round 2 says less about variety than round 1.

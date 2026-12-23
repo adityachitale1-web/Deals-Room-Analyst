@@ -14,6 +14,16 @@ SCALE = {"m": 1, "mn": 1, "mm": 1, "million": 1, "millions": 1, "bn": 1e3, "bill
          "'000": 1e-3}
 
 
+def unit_scale(text: str | None) -> float | None:
+    """Multiplier to millions stated in a heading or note ("AED '000", "£000", "USD thousands", "$m"); None when silent."""
+    t = text or ""
+    if re.search(r"(?:\b(?:[A-Z]{3}|US\$)|[$£€])\s?['’‘]?000s?\b|\b(?:in )?thousands\b|['’‘]000s?\b|\(000s?\)", t):
+        return 1e-3
+    if re.search(r"(?:\b[A-Z]{3}|[$£€])\s?(?:m|mn|mm|million)\b|\bin millions\b", t):
+        return 1.0
+    return None
+
+
 def _num(s: str) -> float:
     s = s.strip()
     neg = s.startswith("(") and s.endswith(")")

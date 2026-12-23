@@ -26,6 +26,7 @@ import duckdb
 import pandas as pd
 
 from app.config import get_settings
+from app.tools.extract import unit_scale
 from app.vdr.formulas import Workbook
 
 log = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ CREATE OR REPLACE TABLE cells (doc_id VARCHAR, sheet VARCHAR, address VARCHAR, r
 CREATE OR REPLACE TABLE overrides (doc_id VARCHAR, sheet VARCHAR, cell VARCHAR, label VARCHAR, typed_value DOUBLE,
   expected_formula VARCHAR, expected_value DOUBLE, reason VARCHAR);
 CREATE OR REPLACE TABLE table_acl (table_name VARCHAR, doc_id VARCHAR, access VARCHAR);
+CREATE OR REPLACE TABLE table_units (table_name VARCHAR, to_millions DOUBLE);
 """
 
 META = re.compile(r"Document date:\s*(?P<date>\d{4}-\d{2}-\d{2})(?:\s*\|\s*Status:\s*(?P<status>[^|\n]+))?", re.I)
@@ -182,12 +184,22 @@ def _column_names(header) -> list[str]:
 
 
 def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -> None:
-    """Load tabular sheets into SQL tables (the original structured data, cohort, benchmarks).
+    """Load every tabular sheet into its own SQL table: the first keeps the file's name, the others add the sheet name.
     Values come from the formula-aware reader, so formula columns carry computed values."""
     if path.name.startswith("QoE_"):
         return
-    sheet = [n for n in wb.sheets if n.strip().lower() != "schema_notes"][0]
+    stem = re.sub(r"[^a-z0-9]+", "_", re.sub(r"^\d+_", "", path.stem).lower()).strip("_")
+    if stem[:1].isdigit():
+        stem = "t_" + stem
+    for k, sheet in enumerate(n for n in wb.sheets if n.strip().lower() != "schema_notes"):
+        name = stem if k == 0 else f"{stem}__{re.sub(r'[^a-z0-9]+', '_', sheet.lower()).strip('_')}"
+        _load_one_sheet(con, wb, sheet, name, doc_id, access)
+
+
+def _load_one_sheet(con, wb: Workbook, sheet: str, name: str, doc_id: str, access: str) -> None:
     cells = [c for (sh, _), c in wb.cells.items() if sh == sheet]
+    if not cells:
+        return
     nrows, ncols = max(c.row for c in cells), max(c.col for c in cells)
     grid = [[None] * ncols for _ in range(nrows)]
     for c in cells:
@@ -198,6 +210,11 @@ def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -
         return  # not a table (for example a form or a note); its cells are still indexed and searchable
     keep = [c for c in raw.columns if pd.notna(raw.iloc[hdr_row][c]) or raw.iloc[hdr_row + 1:][c].notna().any()]
     df = raw.iloc[hdr_row + 1:][keep].dropna(how="all").reset_index(drop=True)
+    if len(keep) > 1:  # totals and section headings are layout, not records
+        first_text = df.apply(lambda r: next((str(v) for v in r if isinstance(v, str)), ""), axis=1)
+        df = df[~first_text.str.match(r"\s*(?:grand |sub-?)?total", case=False) & (df.notna().sum(axis=1) > 1)].reset_index(drop=True)
+    if df.empty:
+        return
     df.columns = _column_names(raw.iloc[hdr_row][keep])
     df = df.infer_objects()
     for c in df.columns:
@@ -207,13 +224,14 @@ def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -
             num = pd.to_numeric(df[c], errors="coerce")
             if num.notna().sum() == df[c].notna().sum() and df[c].notna().any():
                 df[c] = num
-    name = re.sub(r"[^a-z0-9]+", "_", re.sub(r"^\d+_", "", path.stem).lower()).strip("_")
-    if name[:1].isdigit():
-        name = "t_" + name
+            else:
+                df[c] = df[c].map(lambda v: None if v is None or v != v else str(v))
+    top = " ".join(str(v) for r in range(hdr_row + 1) for v in raw.iloc[r] if isinstance(v, str))
     con.register("staging", df)
     con.execute(f'CREATE OR REPLACE TABLE "{name}" AS SELECT * FROM staging')
     con.unregister("staging")
     con.execute("INSERT INTO table_acl VALUES (?,?,?)", [name, doc_id, access])
+    con.execute("INSERT INTO table_units VALUES (?,?)", [name, unit_scale(top)])
 
 
 def _fill_formula_values(con, path: Path, doc_id: str, wb: Workbook) -> None:
