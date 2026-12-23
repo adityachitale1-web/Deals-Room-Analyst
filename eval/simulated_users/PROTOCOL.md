@@ -55,3 +55,9 @@ The list of files is free in every session. Every session may submit at most 15 
 - The deal is uploaded and the review is run before the with-agent user starts, so upload effort is not counted.
 - A step limit stands in for limited time. An app page can summarise many documents, which is the product's purpose, but it
   means a step is not the same amount of reading in both arms.
+
+## Amendment 1 (23 Dec 2026, before any session was run or scored)
+Setting up the first with-agent session found a failure: on both new rooms the app **crashed at upload**, because a spreadsheet
+had a title above its table. A user would have got nothing from the agent at all. That is reported as a result of this test.
+Only the crash is fixed (`_load_sheet_table` in `backend/app/vdr/ingest.py`); no check, wording or page is changed. The app is
+frozen again at this commit for every session. The answer keys are still sealed.

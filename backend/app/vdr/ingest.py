@@ -155,6 +155,32 @@ def _parse_docx(path: Path) -> list[dict]:
     return out
 
 
+def _header_row(raw: pd.DataFrame) -> int | None:
+    """The first row whose cells are all text; failing that (a title above the table, blank header cells, extra
+    columns), the first of the top 15 rows that is mostly text and has data under it."""
+    for i in range(min(5, len(raw))):
+        if raw.iloc[i].notna().all() and all(isinstance(v, str) for v in raw.iloc[i]):
+            return i
+    for i in range(min(15, len(raw) - 1)):
+        row = raw.iloc[i]
+        if sum(isinstance(v, str) for v in row) >= max(2, 0.6 * len(row)) and raw.iloc[i + 1:].notna().any(axis=None):
+            return i
+    return None
+
+
+def _column_names(header) -> list[str]:
+    """SQL-safe, unique column names; a blank header cell becomes col_<n>."""
+    out: list[str] = []
+    for n, c in enumerate(header, 1):
+        base = re.sub(r"[^a-z0-9%]+", "_", "" if pd.isna(c) else str(c).strip().lower().replace("£", "gbp ")
+                      .replace("$", "usd ").replace("€", "eur ")).strip("_") or f"col_{n}"
+        name, k = base, 2
+        while name in out:
+            name, k = f"{base}_{k}", k + 1
+        out.append(name)
+    return out
+
+
 def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -> None:
     """Load tabular sheets into SQL tables (the original structured data, cohort, benchmarks).
     Values come from the formula-aware reader, so formula columns carry computed values."""
@@ -167,11 +193,12 @@ def _load_sheet_table(con, path: Path, doc_id: str, access: str, wb: Workbook) -
     for c in cells:
         grid[c.row - 1][c.col - 1] = c.value
     raw = pd.DataFrame(grid)
-    # The header is the first row whose cells are all non-empty strings.
-    hdr_row = next(i for i in range(min(5, len(raw))) if raw.iloc[i].notna().all() and all(isinstance(v, str) for v in raw.iloc[i]))
-    df = raw.iloc[hdr_row + 1:].reset_index(drop=True)
-    df.columns = [re.sub(r"[^a-z0-9%]+", "_", str(c).strip().lower().replace("£", "gbp ").replace("$", "usd ").replace("€", "eur ")).strip("_")
-                  for c in raw.iloc[hdr_row]]
+    hdr_row = _header_row(raw)
+    if hdr_row is None:
+        return  # not a table (for example a form or a note); its cells are still indexed and searchable
+    keep = [c for c in raw.columns if pd.notna(raw.iloc[hdr_row][c]) or raw.iloc[hdr_row + 1:][c].notna().any()]
+    df = raw.iloc[hdr_row + 1:][keep].dropna(how="all").reset_index(drop=True)
+    df.columns = _column_names(raw.iloc[hdr_row][keep])
     df = df.infer_objects()
     for c in df.columns:
         if c.endswith("_date"):
