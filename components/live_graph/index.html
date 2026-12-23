@@ -1,0 +1,246 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --navy:#14365E; --ink:#1B2533; --muted:#5B6676; --line:#DCE2EA; --bg:#FFFFFF; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); background:transparent; }
+  .wrap { display:flex; gap:14px; }
+  .stage { flex: 1 1 auto; min-width:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; position:relative; }
+  .side { flex: 0 0 300px; display:flex; flex-direction:column; gap:10px; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  .bar button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:4px 10px; font:inherit; cursor:pointer; color:var(--ink); }
+  .bar button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .badge { font-size:11px; font-weight:700; letter-spacing:.06em; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
+  .live { background:#FDE7E5; color:#B3261E; }
+  .live::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:#C8423B; margin-right:6px; animation: blink 1s infinite; vertical-align:1px; }
+  .replay { background:#EEF2F7; color:var(--navy); }
+  @keyframes blink { 50% { opacity:.2; } }
+  .prog { flex:1; height:6px; background:#EEF2F7; border-radius:3px; overflow:hidden; }
+  .prog > div { height:100%; width:0; background:var(--navy); transition: width .2s; }
+  .count { color:var(--muted); font-variant-numeric: tabular-nums; min-width:70px; text-align:right; }
+  svg { display:block; width:100%; height:auto; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .card h4 { margin:0 0 8px; font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .stats { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .stat b { display:block; font-size:20px; color:var(--navy); font-variant-numeric: tabular-nums; }
+  .stat span { font-size:11px; color:var(--muted); }
+  .feed { list-style:none; margin:0; padding:0; overflow:hidden; }
+  .feed li { font-size:12px; line-height:1.35; padding:6px 0; border-bottom:1px solid #EEF2F7; animation: slide .35s ease-out; }
+  .feed li:last-child { border-bottom:0; }
+  .feed .who { font-weight:600; }
+  .feed .t { color:var(--muted); font-variant-numeric: tabular-nums; float:right; margin-left:6px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:0; }
+  @keyframes slide { from { opacity:0; transform: translateY(-6px); } to { opacity:1; transform:none; } }
+  .legend { display:flex; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--muted); padding:6px 10px 10px; }
+  .now { position:absolute; left:12px; bottom:10px; right:12px; font-size:13px; background:rgba(255,255,255,.92);
+         border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-height:30px; }
+  .now b { color:var(--navy); }
+  .empty { padding:40px; color:var(--muted); font-size:14px; }
+</style></head>
+<body>
+<div class="wrap">
+  <div class="stage">
+    <div class="bar">
+      <span id="mode" class="badge replay">Replay</span>
+      <button id="play">Pause</button>
+      <button id="restart">Restart</button>
+      <span style="color:var(--muted)">Speed</span>
+      <button data-s="1">1x</button><button data-s="3" class="on">3x</button><button data-s="8">8x</button>
+      <div class="prog"><div id="pbar"></div></div>
+      <span class="count" id="pcount">0 / 0</span>
+    </div>
+    <svg id="svg" viewBox="0 0 900 560" role="img" aria-label="Agent interaction network"></svg>
+    <div class="now" id="now">Waiting for the first handoff…</div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="side">
+    <div class="card"><h4>So far</h4><div class="stats">
+      <div class="stat"><b id="s_hand">0</b><span>handoffs</span></div>
+      <div class="stat"><b id="s_chal">0</b><span>challenges</span></div>
+      <div class="stat"><b id="s_mem">0</b><span>facts and conflicts in memory</span></div>
+      <div class="stat"><b id="s_links">0</b><span>agent-to-agent links</span></div>
+    </div></div>
+    <div class="card" style="flex:1"><h4>Live feed</h4><ul class="feed" id="feed"></ul></div>
+  </div>
+</div>
+<script>
+// ---- minimal Streamlit component protocol (no build step) ----
+function send(type, data) { window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: type}, data || {}), "*"); }
+function setHeight() { send("streamlit:setFrameHeight", {height: document.body.scrollHeight + 4}); }
+window.addEventListener("message", function (e) {
+  if (e.data && e.data.type === "streamlit:render") onRender(e.data.args || {});
+});
+send("streamlit:componentReady", {apiVersion: 1});
+
+const KIND = {
+  assign:   {c:"#2F6DB5", n:"assigns work"},
+  result:   {c:"#1F9E89", n:"hands over results"},
+  challenge:{c:"#C8423B", n:"challenges"},
+  memory:   {c:"#8A94A3", n:"records a fact"},
+  conflict: {c:"#E0712C", n:"logs a conflict"},
+  work:     {c:"#9B6FC3", n:"works on a task"},
+};
+const ROLE = {lead:"#14365E", intake:"#1F9E89", specialist:"#2F6DB5", check:"#E0712C", memory:"#5B6676", person:"#9B6FC3", external:"#8A94A3"};
+const W = 900, H = 500, R = 30, PADX = 70, PADY = 50;
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("svg");
+let S = null;           // state for the current run
+let speed = 3, paused = false, timer = null;
+
+function el(tag, attrs, parent) { const x = document.createElementNS(NS, tag); for (const k in attrs) x.setAttribute(k, attrs[k]); (parent || svg).appendChild(x); return x; }
+function pos(n) { return [PADX + n.x * (W - 2 * PADX), PADY + n.y * (H - 2 * PADY)]; }
+
+document.getElementById("legend").innerHTML = Object.values(KIND).map(k => `<span><span class="dot" style="background:${k.c}"></span>${k.n}</span>`).join("");
+document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  speed = +b.dataset.s; document.querySelectorAll("[data-s]").forEach(x => x.classList.toggle("on", x === b)); });
+document.getElementById("play").onclick = () => { paused = !paused; document.getElementById("play").textContent = paused ? "Play" : "Pause"; if (!paused) tick(); };
+document.getElementById("restart").onclick = () => { if (S) { build(S.data, true); } };
+
+function build(data, fromStart) {
+  clearTimeout(timer);
+  svg.innerHTML = "";
+  const defs = el("defs", {});
+  const f = el("filter", {id: "glow", x: "-50%", y: "-50%", width: "200%", height: "200%"}, defs);
+  el("feGaussianBlur", {stdDeviation: "5", result: "b"}, f);
+  const m = el("feMerge", {}, f); el("feMergeNode", {in: "b"}, m); el("feMergeNode", {in: "SourceGraphic"}, m);
+  S = {data: data, run: data.run_id, nodes: {}, links: {}, played: 0, stats: {hand: 0, chal: 0, mem: 0}};
+  const gl = el("g", {id: "links"}), gn = el("g", {id: "nodes"}); S.gl = gl; S.gfx = el("g", {});
+  for (const n of data.nodes) {
+    const [x, y] = pos(n);
+    const g = el("g", {transform: `translate(${x},${y})`, opacity: 0.28, style: "transition: opacity .6s"}, gn);
+    const ring = el("circle", {r: R + 8, fill: "none", stroke: ROLE[n.role], "stroke-width": 2, opacity: 0}, g);
+    const shape = n.role === "memory"
+      ? el("rect", {x: -R - 6, y: -R + 6, width: 2 * R + 12, height: 2 * R - 12, rx: 10, fill: ROLE[n.role], stroke: "#fff", "stroke-width": 3}, g)
+      : el("circle", {r: R, fill: ROLE[n.role], stroke: "#fff", "stroke-width": 3}, g);
+    const cnt = el("text", {"text-anchor": "middle", dy: 5, fill: "#fff", "font-size": 14, "font-weight": 700}, g); cnt.textContent = "0";
+    const lab = el("text", {"text-anchor": "middle", y: R + 18, fill: "#14365E", "font-size": 13, "font-weight": 700,
+                            stroke: "#fff", "stroke-width": 4, "paint-order": "stroke"}, g); lab.textContent = n.label;
+    S.nodes[n.id] = {n: n, g: g, ring: ring, cnt: cnt, k: 0, x: x, y: y};
+  }
+  document.getElementById("feed").innerHTML = "";
+  document.getElementById("now").innerHTML = data.steps.length ? "Starting…" : "Waiting for the first handoff…";
+  const key = "dra_live_" + data.run_id;
+  if (!fromStart && !data.done) {           // a live run re-rendered: catch up instantly to what was already shown
+    const seen = +(sessionStorage.getItem(key) || 0);
+    while (S.played < Math.min(seen, data.steps.length)) apply(data.steps[S.played++], true);
+  }
+  stats(); tick();
+}
+
+function curve(a, b, bend) {
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+  const cx = mx - dy / L * bend, cy = my + dx / L * bend;
+  // trim to the circles' edges
+  const t0 = (R + 4) / L, t1 = 1 - (R + 10) / L;
+  const P = t => [(1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x, (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y];
+  const s = P(t0), e = P(t1), c = [cx, cy];
+  return {d: `M${s[0]},${s[1]} Q${c[0]},${c[1]} ${e[0]},${e[1]}`, P: P, t0: t0, t1: t1};
+}
+
+function link(src, dst, kind) {
+  const id = src + ">" + dst; let L = S.links[id];
+  if (!L) {
+    const a = S.nodes[src], b = S.nodes[dst]; if (!a || !b) return null;
+    const back = S.links[dst + ">" + src];
+    const geo = curve(a, b, back ? 26 : 18);
+    const path = el("path", {d: geo.d, fill: "none", stroke: KIND[kind].c, "stroke-width": 1.5, "stroke-linecap": "round",
+                             opacity: .85, "marker-end": "", style: "transition: stroke-width .4s, stroke .4s"}, S.gl);
+    const len = path.getTotalLength(); path.style.strokeDasharray = len; path.style.strokeDashoffset = len;
+    path.getBoundingClientRect(); path.style.transition = `stroke-dashoffset ${600 / speed}ms ease-out, stroke-width .4s, stroke .4s`;
+    path.style.strokeDashoffset = 0;
+    const tip = el("title", {}, path);
+    L = S.links[id] = {path: path, geo: geo, n: 0, tip: tip, kinds: {}};
+  }
+  L.n += 1; L.kinds[kind] = (L.kinds[kind] || 0) + 1;
+  const top = Object.entries(L.kinds).sort((x, y) => y[1] - x[1])[0][0];
+  L.path.setAttribute("stroke", KIND[top].c);
+  L.path.setAttribute("stroke-width", Math.min(9, 1.5 + Math.sqrt(L.n) * 1.3));
+  L.tip.textContent = `${S.nodes[src].n.label} → ${S.nodes[dst].n.label}: ${L.n} item(s)`;
+  return L;
+}
+
+function pulse(L, kind, instant) {
+  if (instant || !L) return;
+  const dot = el("circle", {r: 6, fill: KIND[kind].c, filter: "url(#glow)"}, S.gfx);
+  const dur = 700 / speed, t0 = performance.now();
+  function step(now) {
+    const u = Math.min(1, (now - t0) / dur), t = L.geo.t0 + (L.geo.t1 - L.geo.t0) * u, p = L.geo.P(t);
+    dot.setAttribute("cx", p[0]); dot.setAttribute("cy", p[1]);
+    if (u < 1) requestAnimationFrame(step); else dot.remove();
+  }
+  requestAnimationFrame(step);
+}
+
+function wake(id, kind, instant) {
+  const N = S.nodes[id]; if (!N) return;
+  N.g.setAttribute("opacity", 1); N.k += 1; N.cnt.textContent = N.k;
+  if (instant) return;
+  N.ring.setAttribute("stroke", KIND[kind].c);
+  N.ring.animate([{opacity: .9, r: R + 2}, {opacity: 0, r: R + 22}], {duration: 900 / Math.sqrt(speed), easing: "ease-out"});
+}
+
+function apply(s, instant) {
+  if (s.src === s.dst) { wake(s.src, s.kind, instant); }
+  else {
+    const L = link(s.src, s.dst, s.kind);
+    wake(s.src, s.kind, instant); setTimeout(() => wake(s.dst, s.kind, instant), instant ? 0 : 650 / speed);
+    pulse(L, s.kind, instant);
+  }
+  if (s.kind === "challenge") S.stats.chal++;
+  if (s.kind === "memory" || s.kind === "conflict") S.stats.mem++;
+  if (s.src !== s.dst && s.kind !== "memory" && s.kind !== "conflict") S.stats.hand++;
+  const names = S.data.names, from = (S.nodes[s.src] || {n: {label: s.src}}).n.label, to = (S.nodes[s.dst] || {n: {label: s.dst}}).n.label;
+  const li = document.createElement("li");
+  li.innerHTML = `<span class="t">+${s.t.toFixed(1)}s</span><span class="dot" style="background:${KIND[s.kind].c}"></span>` +
+                 `<span class="who">${esc(from)}${s.src !== s.dst ? " → " + esc(to) : ""}</span><br>${esc(s.label)}`;
+  const feed = document.getElementById("feed"); feed.prepend(li); while (feed.children.length > 11) feed.lastChild.remove();
+  if (!instant) document.getElementById("now").innerHTML = `<b>${esc(from)}${s.src !== s.dst ? " → " + esc(to) : ""}</b>: ${esc(s.label)}`;
+}
+function esc(x) { return String(x).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+
+function stats() {
+  const tot = S.data.steps.length;
+  document.getElementById("s_hand").textContent = S.stats.hand;
+  document.getElementById("s_chal").textContent = S.stats.chal;
+  document.getElementById("s_mem").textContent = S.stats.mem;
+  document.getElementById("s_links").textContent = Object.keys(S.links).length;
+  document.getElementById("pcount").textContent = `${S.played} / ${tot}${S.data.done ? "" : "+"}`;
+  document.getElementById("pbar").style.width = (tot ? 100 * S.played / tot : 0) + "%";
+  const m = document.getElementById("mode");
+  m.className = "badge " + (S.data.done ? "replay" : "live"); m.textContent = S.data.done ? "Replay" : "Live";
+  sessionStorage.setItem("dra_live_" + S.run, S.played);
+  if (S.data.done && S.played >= tot && tot) document.getElementById("now").innerHTML =
+      `<b>Run complete.</b> ${tot} steps between ${Object.values(S.nodes).filter(n => n.k).length} participants. Press Restart to watch it again.`;
+}
+
+function tick() {
+  clearTimeout(timer);
+  if (paused || !S) return;
+  const st = S.data.steps;
+  if (S.played < st.length) {
+    const s = st[S.played++]; apply(s, false); stats();
+    const nxt = st[S.played];
+    const gap = nxt ? Math.max(0, nxt.t - s.t) : 0;
+    const behind = st.length - S.played;                    // live: catch up faster when far behind
+    let ms = (gap > 0.5 ? 900 : 380) / speed;
+    if (!S.data.done && behind > 25) ms = 60;
+    timer = setTimeout(tick, ms);
+  } else if (!S.data.done) {
+    timer = setTimeout(tick, 400);                          // wait for the next render with new steps
+  }
+}
+
+function onRender(args) {
+  const data = args.data;
+  if (!data) { document.querySelector(".stage").innerHTML = '<div class="empty">No run yet.</div>'; setHeight(); return; }
+  if (!S || S.run !== data.run_id) { build(data, !!args.replay); }
+  else {
+    const was = S.data.steps.length; S.data = data;        // same run: new steps were appended
+    if (S.played >= was) tick();
+    stats();
+  }
+  setHeight();
+}
+window.addEventListener("resize", setHeight);
+</script>
+</body></html>

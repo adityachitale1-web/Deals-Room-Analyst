@@ -1272,17 +1272,72 @@ def page_valuation() -> None:
 
 
 # ------------------------------------------------------------------ agent interactions
+_LIVE_GRAPH = None
+
+
+def _live_graph(data: dict | None, key: str, replay: bool = False) -> None:
+    global _LIVE_GRAPH
+    if _LIVE_GRAPH is None:
+        import streamlit.components.v1 as components
+
+        _LIVE_GRAPH = components.declare_component("live_graph", path=str(ROOT / "components" / "live_graph"))
+    _LIVE_GRAPH(data=data, replay=replay, key=key, default=None)
+
+
+def _live_interactions_section() -> None:
+    from app import live_interactions as li
+
+    with _section("Watch the agents work", "Every dot is a real message between agents, drawn as it happens: the Deal "
+                  "Lead assigning work, specialists sending findings, the Red Team challenging them, the Guardrails and "
+                  "the Judge ruling, and facts landing in shared memory. Lines thicken as more passes along them."):
+        cur = active_run(DEAL)
+        live_now = bool(cur and not cur.done.is_set())
+        recent = li.runs(DEAL)
+        a, b = st.columns([3, 1.2], vertical_alignment="bottom")
+        if live_now:
+            a.markdown(f"**Live:** the agents are working on this deal now ({cur.kind} run).")
+        if b.button("Run the review and watch", type="primary", icon=":material/play_circle:", width="stretch",
+                    disabled=live_now):
+            try:
+                start_run(DEAL, role=role)
+                st.rerun()
+            except Busy as e:
+                st.info(str(e) + " The latest run is replayed below instead.", icon=":material/schedule:")
+        if not recent and not live_now:
+            st.info("No runs on this deal yet. Press **Run the review and watch**.")
+            return
+        opts = ([cur.run_id] if live_now else []) + [r["run_id"] for r in recent if not (live_now and r["run_id"] == cur.run_id)]
+        label = {r["run_id"]: f"{r['kind'].capitalize()} · {str(r['started'])[:16].replace('T', ' ')} UTC" for r in recent}
+        if not live_now:
+            pick = a.selectbox("Run to replay", opts, format_func=lambda i: label.get(i, i))
+        else:
+            pick = cur.run_id
+
+        @st.fragment(run_every=1.5 if live_now else None)
+        def _view():
+            data = li.live(DEAL, pick)
+            _live_graph(data, key=f"lg_{DEAL}", replay=not live_now)
+            if live_now and data["done"]:
+                st.rerun()
+
+        _view()
+        st.caption("Replays play the recorded run, compressed in time. Pause, restart or change speed above the network. "
+                   "Live runs update about every second and a half.")
+
+
 def page_interactions() -> None:
-    _deal_header('Agent interactions', 'Each line is a real handoff from this run, taken from shared deal memory. '
-                 'Thicker lines carried more items. Hover a line or an agent for details.')
+    _deal_header('Agent interactions', 'Watch the agents hand work to each other in real time, or replay a finished run. '
+                 'Below it, the summary of every handoff from shared deal memory.')
     import math
 
     from app.interactions import agent_interactions
 
+    _live_interactions_section()
     ia = agent_interactions(DEAL)
     if not ia["has_run"]:
-        st.info("Press **Run full review** on the Deal summary page to see the agents interact.")
+        pass
     else:
+        st.markdown("#### Summary of every handoff")
         W, H, R = 960, 600, 34
         GCOL = {"assigns work": BLUE, "hands over results": GREEN, "challenges": RED}
         RCOL = {"lead": NAVY, "intake": GREEN, "specialist": BLUE, "check": ORANGE, "external": GREY}
