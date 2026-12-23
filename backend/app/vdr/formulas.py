@@ -174,6 +174,9 @@ class Workbook:
                 continue
             for col in range(2, 8):
                 y = self.cells.get((sh, f"{get_column_letter(col)}{x.row}"))
+                heads = [self._header_row(s).get(k) for s, k in ((c.sheet, c.col), (sh, col))]
+                if all(heads) and heads[0] != heads[1] and all(re.search(r"\d\d", h) for h in heads):
+                    continue  # another period's figure
                 if y is not None and y.formula:
                     ref = f"='{sh}'!{y.address}" if " " in sh else f"={sh}!{y.address}"
                     expected = self.evaluate(ref, c.sheet)

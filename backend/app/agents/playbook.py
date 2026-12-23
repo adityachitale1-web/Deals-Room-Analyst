@@ -312,8 +312,8 @@ def f_qoe_addbacks():
     items = br.items
     unsupported = [(n, v) for n, v, ok, cat, _ in items if not ok]
     forward = [(n, v) for n, v, ok, cat, _ in items if ok and re.search(FORWARD, f"{n} {cat or ''}", re.I)]
-    history = {n for n, v, ok, cat, r in items if not re.search(r"exceptional|remuneration|salary|rent", n, re.I)
-               and (grid.earlier_years(wb, br, r) or grid.same_cost_before([w for w in workbooks() if w != wb], n))}
+    history = {n for n, v, ok, cat, r in items if not re.search(r"exceptional|remuneration|compensation|salary|personal|\brent", n, re.I)
+               and (len(grid.earlier_years(wb, br, r)) >= 2 or grid.same_cost_before([w for w in workbooks() if w != wb], n))}
     recurring = [(n, v) for n, v, ok, cat, _ in items if ok and (n, v) not in forward and (re.search(RECURRING, n, re.I) or n in history)]
     accepted = [(n, v) for n, v, ok, *_ in items if ok and (n, v) not in forward + recurring]
     mgmt = calc("bridge", start=rep, items={n: v for n, v, *_ in items}, label="Management adjusted EBITDA")
@@ -336,6 +336,13 @@ def f_qoe_addbacks():
         reasons.append(f"{len(recurring)} recur every year ({', '.join(n for n, _ in recurring)})")
     if forward:
         reasons.append(f"{len(forward)} are forward-looking savings, not earnings ({', '.join(n for n, _ in forward)})")
+    if not reasons and not rent_txt and not br.support_column:
+        return {"title": f"{money(mgmt['result'] - rep, 2)} of EBITDA add-backs come without a support reference", "kind": "risk", "severity": "Medium",
+                "claim": f"The bridge goes from reported EBITDA of {money(rep)} to {money(mgmt['result'], 2)} with {len(items)} add-backs "
+                         f"({', '.join(n for n, *_ in items)}). The sheet does not say what supports them, so they were not tested here.",
+                "so_what": "Ask for the invoice or agreement behind each one, and check whether the same cost appears in earlier years.",
+                "metric": {"reported_ebitda_m": rep, "mgmt_adjusted_m": mgmt["result"]}, "evidence": [x for x in ev if x],
+                "facts": facts(fact("adjusted_ebitda_m", mgmt["result"], src(e), "management's bridge, untested"))}
     if not reasons and not rent_txt:
         return {"title": "Management's EBITDA add-backs are supported", "kind": "strength", "severity": "Low",
                 "claim": f"All {len(items)} add-backs from reported EBITDA of {money(rep)} to {money(mgmt['result'], 2)} cite support.",
@@ -553,7 +560,7 @@ def f_related_party():
                      f"is about {money(rp['market']['result'])}, {money(rp['gap']['result'])} more.")
         metric |= {"lease_rent_m": rp["rent"], "market_rent_m": rp["market"]["result"], "rent_gap_m": rp["gap"]["result"]}
     elif rp:
-        lines.append(f"A property is leased from a related party at {money(rp['rent'] or 0)} a year; no market benchmark is in the room.")
+        lines.append(f"A property is leased from a related party{" at " + money(rp["rent"]) + " a year" if (rp["rent"] or 0) >= 0.05 else ""}; no market benchmark is in the room.")
         metric |= {"lease_rent_m": rp["rent"] or 0}
     if coc:
         lines.append("The landlord can terminate or reset the rent on a change of control.")
@@ -749,7 +756,7 @@ def l_coc():
     others = [h for h in hits if h not in customers]
     return {"title": f"{len(hits)} agreements have change-of-control rights", "kind": "risk", "severity": "High",
             "claim": f"Change-of-control clauses appear in {len(customers)} customer agreements "
-                     f"({', '.join(counterparty(h['file']) for h in customers) or 'none'}) and {len(others)} other agreements "
+                     f"({', '.join(counterparty(h['file']) for h in customers) or 'none matched the usual wording, so read the main ones'}) and {len(others)} other agreements "
                      f"({', '.join(counterparty(h['file']) for h in others) or 'none'}).",
             "so_what": "The deal is itself a change of control, so these counterparties can walk, reprice or call debt at closing.",
             "metric": {"agreements": len(hits), "customer_agreements": len(customers)}, "evidence": hits, "clauses": hits}

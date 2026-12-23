@@ -756,7 +756,7 @@ def _value_strip() -> None:
         k[3].metric("Cost saved (estimate)", f"USD {v['cost_saved_usd']:,}",
                     f"at USD {v['assumptions']['hourly_cost_usd']:g}/h, after USD {v['model_cost_usd']:,.2f} of model cost",
                     delta_color="off", delta_arrow="off", border=True)
-        st.page_link(PAGES["impact"], label="How this is worked out, accuracy on unseen deals and practitioner feedback",
+        st.page_link(PAGES["impact"], label="How this is worked out, test results and practitioner feedback",
                      icon=":material/arrow_forward:")
 
 
@@ -1853,10 +1853,39 @@ def page_ask() -> None:
                 _ask_and_show(q)
 
 
+def _simulated_users() -> None:
+    """Results of eval/simulated_users, stated as result, count, comparison and limit."""
+    st.info("**Simulated.** The users are five AI personas and the companies are fictional, because real deal teams cannot "
+            "share a live data room. This does not replace interviews.")
+    k = st.columns(3)
+    k[0].metric("Found with the agents", "38 of 60", border=True)
+    k[1].metric("Found without them", "43 of 60", border=True)
+    k[2].metric("Agents alone, third data room", "0 of 12", border=True)
+    with _section("What we counted, and against what"):
+        st.markdown(
+            "- **The number:** planted problems a user reported correctly, marked blind against a sealed answer key.\n"
+            "- **Compared with:** the same persona on the same data room with the same 12 steps, without the agents.\n"
+            "- **Result:** the agents did not help. Four of the five users found fewer problems with them and one found the same. "
+            "All five rated the tool 1 out of 5 for usefulness.\n"
+            "- **Retest:** we fixed the causes and tried a third data room nobody had opened. The agents alone found 0 of 12, "
+            "with 4 near misses, so we stopped, as the rules written beforehand said.\n"
+            "- **Limit:** three fictional data rooms, AI users, and the built-in rules only. Claude was off, so its reading of "
+            "these rooms is untested.")
+    with _section("By user, first round"):
+        st.dataframe(pd.DataFrame(
+            [("Sara, associate, Dubai fund", 8, 10), ("Khalid, partner, family office", 9, 9), ("Priya, due diligence manager", 8, 9),
+             ("Tom, M&A lawyer", 6, 7), ("Helen, operating partner, retail", 7, 8)],
+            columns=["Simulated user", "With the agents (of 12)", "Without (of 12)"]), hide_index=True, width="stretch")
+    st.caption("Rules written before the first run, answer keys, every submission and the marks: `eval/simulated_users` in the repository.")
+
+
 def page_impact() -> None:
-    _deal_header("Impact and accuracy", "What the review is worth, how accurate the team is on deals it has never seen, "
+    _deal_header("Impact and accuracy", "What the review is worth, how it does on generated deals and in a simulated user test, "
                  "and what practitioners say about it.")
-    t1, t4, t2, t3 = st.tabs(["Time and cost saved", "Cost and speed of the run", "Accuracy on unseen deals", "Practitioner feedback"])
+    t1, t4, t2, t5, t3 = st.tabs(["Time and cost saved", "Cost and speed of the run", "Accuracy on generated deals",
+                                  "Simulated user test", "Practitioner feedback"])
+    with t5:
+        _simulated_users()
     with t4:
         from app import usage
 
@@ -1934,7 +1963,7 @@ def page_impact() -> None:
             st.info("No results yet. Run `python eval/run_unseen.py` from the backend folder.")
         else:
             S = u["summary"]
-            st.markdown(f"**{S['deals']} fictional deals the team had never seen**, each with new company names, folder layouts, "
+            st.markdown(f"**{S['deals']} fictional deals from our own generator**, each with new company names, folder layouts, "
                         f"file names, column headers, size, country and deal type, and a random mix of 21 issue types planted "
                         f"(the rest left clean). Run {S['run_at']}, {S['model']}.")
             k = st.columns(4)
@@ -2369,10 +2398,10 @@ def page_about() -> None:
             "- More country and sector packs, and a corporate M&A integration mode")
     with _section("Known limitations"):
         st.markdown(
-            "- **Accuracy:** on 20 generated deals it had not seen, the agents caught 93% of planted issues (217 of 233) "
-            "on their rules alone, with 1 false alarm. On two hand-written data rooms the rules alone caught about 13 of "
-            "17 and 14 of 16. Weakest areas: growth and valuation checks, US R&D tax credits, cash runway. Details on "
-            "**Impact and accuracy**.\n"
+            "- **Accuracy:** the free, rules-only agents are strong on layouts they know and weak on rooms written by someone "
+            "else. They caught 217 of 233 planted issues (93%) on deals from our own generator, but 0 of 12 on an independent "
+            "data room, and simulated users did slightly worse with them than without (38 against 43 of 60). The same test "
+            "with Claude on has not been run yet. Details under **Impact and accuracy > Simulated user test**.\n"
             "- **Claude is limited to protect the budget:** visitors without the access code get the rules-only agents, "
             "and Claude switches off for everyone once the day's budget is used.\n"
             "- **Storage:** with the storage bucket configured, uploads, ratings and interviews survive restarts; without "

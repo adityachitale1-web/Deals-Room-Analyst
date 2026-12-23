@@ -1,0 +1,135 @@
+[
+ {
+  "n": 1,
+  "title": "Revenue grew 8.2% to USD 84.6m in FY2025",
+  "what_is_wrong": "Revenue moved from USD 78.2m in FY2024 to USD 84.6m in FY2025 (+8.2%).",
+  "why": "Growth supports the equity story only if the quality of the earnings behind it holds up.",
+  "severity": "Medium"
+ },
+ {
+  "n": 2,
+  "title": "Top 10 customers are 97.4% of revenue; the largest alone is 28.0%",
+  "what_is_wrong": "The 10 largest customers hold 97.4% of FY2025 revenue. Brannock Flow Systems, Inc. alone is 28.0%.",
+  "why": "Losing one or two of these accounts would dent revenue materially.",
+  "severity": "High"
+ },
+ {
+  "n": 3,
+  "title": "USD 2.33m of EBITDA add-backs do not hold up",
+  "what_is_wrong": "Management adds USD 2.33m to reported EBITDA of USD 11.5m. Of the 6 add-backs, 6 cite no support (A1, A2, A3, A4, A5, A6). Removing them gives diligence-adjusted EBITDA of USD 11.5m against USD 13.80m on management's formulas.",
+  "why": "Price is a multiple of adjusted EBITDA, so every unit added back without support inflates the price by that multiple.",
+  "severity": "High"
+ },
+ {
+  "n": 4,
+  "title": "1 agreements have change-of-control rights",
+  "what_is_wrong": "Change-of-control clauses appear in 0 customer agreements (none) and 1 other agreements (Lakeshore Buckeye Credit Agreement.pdf).",
+  "why": "The deal is itself a change of control, so these counterparties can walk, reprice or call debt at closing.",
+  "severity": "Medium"
+ },
+ {
+  "n": 5,
+  "title": "2 documents say a customer or contract is ending",
+  "what_is_wrong": "**Board Minutes 2025.docx:** \"By letter of October 9 it gave notice that it will move all parts now bought from MPC in house, with orders tapering from March and the last deliveries due by June 30, 2026.\"\n\n**Project Ironwood - Information Memorandum Jan 2026.pdf:** \"\u2022 Bring heat treatment in house, with an estimated payback under four years.\"",
+  "why": "Revenue that is leaving should not be in the earnings or the forecast the price is built on.",
+  "severity": "High"
+ },
+ {
+  "n": 6,
+  "title": "2 hardcoded overrides in the seller's model",
+  "what_is_wrong": "In the workbook, Cash Flow!C5 (Net income) is typed as 5140 where its row's formula (='P&L Monthly'!B28) gives 389.00; Cash Flow!B5 (Net income) is typed as 4100 where its row's formula (='P&L Monthly'!B28) gives 389.00.",
+  "why": "Typing over formulas is a classic way to flatter a model; test every figure that feeds the price.",
+  "severity": "High"
+ },
+ {
+  "n": 7,
+  "title": "2 documents contain an agreed price or rent increase",
+  "what_is_wrong": "**Lakeshore Buckeye Credit Agreement.pdf:** \"After an Event of Default the rate rises by 2.00%.\"\n\n**Massillon Plant Lease.pdf:** \"12.2 If at any time persons other than Everett Vandermolen, members of his family and entities owned by them hold more than fifty percent (50%) of the voting stock of Tenant (a \"Transfer of Control\"), then from the date of the Transfer of Control Base Rent for the rest of the Term shall be Fair Market Rent, and shall increase by two and one-half percent (2.5%) on each following January 1.\"",
+  "why": "Check each one is in the budget. If it is not, forecast earnings are too high.",
+  "severity": "Medium"
+ },
+ {
+  "n": 8,
+  "title": "Open diligence item: Test whether customer contracts let the company pass raw-material and energy price rises on",
+  "what_is_wrong": "This is a standard diligence area for this kind of deal that the fixed checks do not test. No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed for the team and the seller.",
+  "why": "Without pass-through, input price swings hit margin directly.",
+  "severity": "Low"
+ },
+ {
+  "n": 9,
+  "title": "Net debt is USD 20.4m",
+  "what_is_wrong": "The accounts show bank debt of USD 22.6m, less cash of USD 2.1m: net debt of USD 20.4m. Debt falls due on a change of control.",
+  "why": "On a cash-free, debt-free basis every unit of debt and debt-like item comes off the equity price.",
+  "severity": "Medium"
+ },
+ {
+  "n": 10,
+  "title": "1 auto-renewals",
+  "what_is_wrong": "Found in the agreements with Belcourt Foundry Supply Agreement 2021.pdf. For example: \"5.1 This Agreement starts on January 4, 2021 and ends on December 31, 2025. It does not renew automatically. Any extension must be agreed in writing.\"",
+  "why": "Auto-renewals lock both sides in; check the economics before each notice window.",
+  "severity": "Low"
+ },
+ {
+  "n": 11,
+  "title": "No executed agreement: the latest is a draft",
+  "what_is_wrong": "The room holds Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx (final). The latest (Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx) sets the price at USD 117m.",
+  "why": "The analysis uses the latest draft. Nothing binds until an executed version exists.",
+  "severity": "Low"
+ },
+ {
+  "n": 12,
+  "title": "2 documents mention a claim that is not insured or not provided for",
+  "what_is_wrong": "**Litigation and Insurance Summary.pdf:** \"Insurance: The claim was first handled by Fenmoor Casualty Company, which provided a defense and reserved its rights.\"\n\n**MPC Audited Financial Statements FY2024.pdf:** \"The matter is at an early stage, no estimate of loss can be made and no provision has been recorded.\"",
+  "why": "The company, and so the buyer, pays this itself. Treat it as debt or get a specific indemnity.",
+  "severity": "High"
+ },
+ {
+  "n": 13,
+  "title": "Open diligence item: Check for CFIUS or sector-specific approvals if the buyer has foreign investors",
+  "what_is_wrong": "This is a standard diligence area for this kind of deal that the fixed checks do not test. No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed for the team and the seller.",
+  "why": "Foreign investment reviews can delay or block a US deal.",
+  "severity": "Low"
+ },
+ {
+  "n": 14,
+  "title": "Open diligence item: Check environmental permits, contamination reports and health and safety incidents",
+  "what_is_wrong": "This is a standard diligence area for this kind of deal that the fixed checks do not test. No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed for the team and the seller.",
+  "why": "Environmental clean-up liabilities can exceed the purchase price.",
+  "severity": "Low"
+ },
+ {
+  "n": 15,
+  "title": "Related-party arrangements need review",
+  "what_is_wrong": "A property is leased from a related party at USD 0.0m a year; no market benchmark is in the room.",
+  "why": "Related-party terms the sellers can reset at closing flatter EBITDA; price in arm's-length terms.",
+  "severity": "Medium"
+ },
+ {
+  "n": 16,
+  "title": "A contract contains a rebate or return right: Belcourt Foundry Supply Agreement 2021",
+  "what_is_wrong": "**Belcourt Foundry Supply Agreement 2021.pdf:** \"3.2 If more than ten percent (10%) of castings due in a quarter are more than one week late, MPC receives a credit of two percent (2%) of the value of the late castings.\"",
+  "why": "Compare with the accounts: a rebate that was earned but not booked, or sales that can still come back, overstates earnings.",
+  "severity": "Medium"
+ },
+ {
+  "n": 17,
+  "title": "Open diligence item: Check sales and use tax exposure in states where the company sells but does not file",
+  "what_is_wrong": "This is a standard diligence area for this kind of deal that the fixed checks do not test. No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed for the team and the seller.",
+  "why": "Since 2018 states can tax remote sellers; unpaid sales tax becomes a debt-like item.",
+  "severity": "Low"
+ },
+ {
+  "n": 18,
+  "title": "Open diligence item: Split capex into maintenance and growth and compare maintenance capex with depreciation",
+  "what_is_wrong": "This is a standard diligence area for this kind of deal that the fixed checks do not test. No agent investigated it in this run (the open-ended agents need a Claude key), so it is listed for the team and the seller.",
+  "why": "Maintenance capex below depreciation means the seller is running the plant down.",
+  "severity": "Low"
+ },
+ {
+  "n": 19,
+  "title": "Could not read contract end dates of the top customers from Revenue by Customer FY2023-FY2025.xlsx",
+  "what_is_wrong": "Revenue by Customer FY2023-FY2025.xlsx looks like the right file, but the agents could not match its layout to what this check needs (contract end dates by customer), so this was not assessed.",
+  "why": "Open the file yourself. This is a limit of the tool, not a missing document.",
+  "severity": "Low"
+ }
+]

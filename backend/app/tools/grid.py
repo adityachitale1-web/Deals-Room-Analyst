@@ -59,7 +59,8 @@ def _rows(file: str) -> dict[tuple[str, int], list]:
 def rows(file: str) -> list[Row]:
     out = []
     for (sheet, r), cells in _rows(file).items():
-        label = next(((c, v) for c, n, a, f, v in cells if n is None and v and str(v).strip()), None)
+        texts = [(c, v) for c, n, a, f, v in cells if n is None and v and str(v).strip()]
+        label = next(((c, v) for c, v in texts if not re.fullmatch(r"\s*[A-Z]{0,3}\.?\d{1,3}\s*", str(v))), texts[0] if texts else None)  # not a "A1" reference
         if not label:
             continue
         out.append(Row(sheet, r, str(label[1]).strip(), label[0], cells))
@@ -121,6 +122,7 @@ class Bridge:
     end: Row | None            # adjusted EBITDA as computed in the bridge
     amount_col: int
     items: list[tuple[str, float, bool, str | None, Row]]   # (label, amount in millions, has_support, category, row)
+    support_column: bool = True   # False when the sheet has no column where support could be cited
     scale: float = 1.0         # multiplier from the sheet's figures to millions
 
     def amount(self, r: Row) -> float | None:
@@ -211,10 +213,10 @@ def ebitda_bridge(file: str) -> Bridge | None:
             if amt is None or TOTAL.search(r.label):
                 continue
             txt = r.text_at(support_col) if support_col else None
-            sup = bool(txt) and not NO_SUPPORT.match(str(txt))
+            sup = support_col is None or bool(txt) and not NO_SUPPORT.match(str(txt))
             items.append((r.label, round(amt * scale, 6), sup, r.text_at(cat_col) if cat_col else None, r))
         if items:
-            return Bridge(start.sheet, start, end, amount_col, items, scale)
+            return Bridge(start.sheet, start, end, amount_col, items, support_col is not None, scale)
     return None
 
 

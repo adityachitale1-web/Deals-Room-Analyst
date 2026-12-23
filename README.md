@@ -268,7 +268,11 @@ The **Overview > Impact and accuracy** page answers three questions a buyer of t
   time a person needs to check every finding and drafted seller question. The defaults in `backend/packs/value.yaml`
   are stated assumptions, not benchmarks, and every one can be changed on the page. Project Najm: about 37 hours by
   hand against under 4 hours to check the agents' output.
-- **Is it accurate on deals it has never seen?** `eval/run_unseen.py` builds fresh fictional deals with
+- **Does it help a user on a data room written by someone else?** Not yet, on the built-in rules. In a simulated test
+  (five AI personas, two independent data rooms) users found 38 of 60 planted problems with the agents and 43 of 60 without.
+  After fixes, the agents alone found 0 of 12 on a third room. The same test with Claude on has not been run. Method, answer keys
+  and every submission: `eval/simulated_users`.
+- **Is it accurate on deals from our own generator?** `eval/run_unseen.py` builds fresh fictional deals with
   `scripts/generate_random_deal.py` (new names, folder layouts, file names, column headers, size, country and deal
   type, with a random subset of 21 issue types planted), uploads each one the way a user would, runs the review and
   scores it against the deal's answer key: issues caught, issues missed, and false alarms on issue types that were

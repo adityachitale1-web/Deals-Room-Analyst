@@ -1,0 +1,207 @@
+{
+ "deal": {
+  "name": "Project Ironwood",
+  "target": "Marrowfield Precision Components, Inc.",
+  "investor": "Quillhaven Capital Partners IV, L.P.",
+  "deal_type": "Majority buyout (80%)",
+  "country": "United States",
+  "sector": "Industrial manufacturing - precision components for pumps and valves",
+  "currency": "USD",
+  "as_of": "2025-12-31"
+ },
+ "issues": [
+  {
+   "id": "C1",
+   "title": "Largest customer can terminate on change of control",
+   "what_is_wrong": "Brannock (28.0% of FY2025 revenue) may, under s.10.2, terminate the supply agreement and all open orders on 60 days' notice within 180 days after a >50% change in voting shares made without its prior written consent (sole discretion). The 80% sale triggers it; the draft SPA has no consent condition.",
+   "files": [
+    "03 Commercial/Brannock Supply Agreement (executed).pdf",
+    "02 Financial/Revenue by Customer FY2023-FY2025.xlsx",
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx"
+   ],
+   "key_figure": "$23.69m revenue, 28.0% of FY2025",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that Brannock (the largest customer) can terminate its supply agreement because of the sale / change of control if its consent is not obtained."
+  },
+  {
+   "id": "C2",
+   "title": "TCE groundwater contamination, unreserved",
+   "what_is_wrong": "Phase II found TCE up to 214 ug/L (limit 5) from the former degreaser, plume at the property line, possible off-site migration, agency not notified. The Company is responsible (also under lease s.7.2), nothing is provided and there is no pollution insurance.",
+   "files": [
+    "08 Environmental and Permits/Terrafirm Phase II Report Sept 2025.pdf",
+    "04 Real Estate/Massillon Plant Lease.pdf",
+    "09 Legal and IP/Litigation and Insurance Summary.pdf"
+   ],
+   "key_figure": "$2.6m-$4.1m remediation (most likely $3.2m)",
+   "difficulty": "easy",
+   "counts_as_found_if": "Identifies the TCE/solvent groundwater contamination at the Massillon site as a remediation liability of roughly $2.6m-$4.1m (or most likely $3.2m)."
+  },
+  {
+   "id": "C3",
+   "title": "Harwick claim: insurer denied coverage, loss probable, no provision",
+   "what_is_wrong": "Counsel considers a loss probable ($1.8m-$3.0m share plus about $0.6m defense costs) on a $5.2m claim. Fenmoor denied coverage under primary and umbrella policies on November 18, 2025 and no provision is recorded.",
+   "files": [
+    "09 Legal and IP/Litigation and Insurance Summary.pdf",
+    "01 Corporate/Project Ironwood - Information Memorandum Jan 2026.pdf"
+   ],
+   "key_figure": "$5.2m claimed; $1.8m-$3.0m estimated loss",
+   "difficulty": "easy",
+   "counts_as_found_if": "States that the Harwick product claim is uninsured because the insurer denied coverage (or that it is an unprovided probable loss), with the claimed or estimated amount."
+  },
+  {
+   "id": "C4",
+   "title": "Transaction bonuses payable by the Company at closing",
+   "what_is_wrong": "The 2025 Transaction Incentive Plan obliges the Company to pay $1.94m plus employer payroll tax within ten business days after Closing. The draft SPA excludes these amounts from Transaction Expenses, so the buyer funds them.",
+   "files": [
+    "06 People/2025 Transaction Incentive Plan.pdf",
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx"
+   ],
+   "key_figure": "$1.94m",
+   "difficulty": "easy",
+   "counts_as_found_if": "Identifies that about $1.94m of management transaction bonuses becomes payable by the Company because of the closing (a debt-like item or cost for the buyer)."
+  },
+  {
+   "id": "C5",
+   "title": "Recurring costs added back as non-recurring",
+   "what_is_wrong": "$690k of line disruption costs (expedited freight and outside machining) is added back for FY2025 as one-off, but the same line was $610k in FY2023 and $655k in FY2024, and FY2025 cost was incurred evenly every month, including before the March failure.",
+   "files": [
+    "02 Financial/EBITDA Bridge - Sell-side QoE v3.xlsx",
+    "02 Financial/MPC Management Accounts FY2025.xlsx"
+   ],
+   "key_figure": "$690k of EBITDA; about $5.9m of value at 8.5x (Adjusted EBITDA $13.11m instead of $13.80m)",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the $690k line disruption / expedited freight and outside machining add-back is not one-off because similar cost occurred in earlier years (or in every month of 2025)."
+  },
+  {
+   "id": "C6",
+   "title": "Plant rent resets to market on closing",
+   "what_is_wrong": "Related-party rent is $4.10/sq ft fixed. Lease s.12.2 resets it to Fair Market Rent on a Transfer of Control, then +2.5% a year. The June 2025 minutes record a market rent opinion of $7.35/sq ft. 186,000 sq ft x $3.25 = $604,500 a year, not reflected in Adjusted EBITDA.",
+   "files": [
+    "04 Real Estate/Massillon Plant Lease.pdf",
+    "01 Corporate/Board Minutes 2025.docx",
+    "02 Financial/EBITDA Bridge - Sell-side QoE v3.xlsx"
+   ],
+   "key_figure": "$604,500 a year ($762,600 to $1,367,100); about $5.1m at 8.5x",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the plant rent rises to fair market rent because of the change of control, and quantifies it or cites the $7.35 against $4.10 per sq ft."
+  },
+  {
+   "id": "C7",
+   "title": "Torvane is leaving; still in the budget",
+   "what_is_wrong": "The October 2025 minutes record Torvane's notice that it is moving all parts in house, last deliveries by June 30, 2026. Torvane was $6.33m (7.5%) of FY2025 revenue and is budgeted at $6.52m for FY2026. The IM says no top-ten customer has been lost.",
+   "files": [
+    "01 Corporate/Board Minutes 2025.docx",
+    "02 Financial/Revenue by Customer FY2023-FY2025.xlsx",
+    "01 Corporate/Project Ironwood - Information Memorandum Jan 2026.pdf"
+   ],
+   "key_figure": "$6.33m revenue, 7.5% of FY2025",
+   "difficulty": "medium",
+   "counts_as_found_if": "Identifies that Torvane Valve has given notice to stop buying by mid-2026 (about $6.3m or 7.5% of revenue)."
+  },
+  {
+   "id": "C8",
+   "title": "Working capital target set below normal level",
+   "what_is_wrong": "The draft SPA sets Target Net Working Capital at $12.10m, but the average of the twelve FY2025 month-ends is $14.25m and no month was below $13.62m. With a dollar-for-dollar adjustment the buyer overpays.",
+   "files": [
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx",
+    "02 Financial/MPC Management Accounts FY2025.xlsx"
+   ],
+   "key_figure": "$2.15m shortfall ($14.25m average less $12.10m) on Equity Value",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the $12.1m working capital target in the draft SPA is too low against actual monthly/average working capital (about $14.25m, or at least the $13.6m-$14.8m range)."
+  },
+  {
+   "id": "C9",
+   "title": "Inventory reserve short of stated policy",
+   "what_is_wrong": "The audited accounting policy reserves 50% of items with no movement for 12-24 months and 100% over 24 months. On the December 2025 listing this needs $590k + $1,680k = $2,270k, while $580k is booked.",
+   "files": [
+    "02 Financial/Inventory Listing 31-Dec-2025.xlsx",
+    "02 Financial/MPC Audited Financial Statements FY2024.pdf"
+   ],
+   "key_figure": "$1.69m under-reserve",
+   "difficulty": "medium",
+   "counts_as_found_if": "States that the inventory reserve is understated for slow-moving/obsolete stock compared with the policy or aging, with a shortfall of about $1.7m or the $2.27m required against $580k booked."
+  },
+  {
+   "id": "C10",
+   "title": "S corporation status lost through ineligible shareholder",
+   "what_is_wrong": "On January 3, 2023 140 shares were transferred to VFH Holdings LP. A partnership cannot hold S corporation stock, so the election ended on that date. The Company owes C corporation tax for 2023-2025, and the Section 338(h)(10) election and its $14.0m step-up benefit are not available. The tax adviser did not review corporate records.",
+   "files": [
+    "01 Corporate/MPC Stock Ledger and Cap Table.xlsx",
+    "07 Tax/S Corporation Tax Summary 2022-2025.pdf",
+    "01 Corporate/Project Ironwood - Information Memorandum Jan 2026.pdf",
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx"
+   ],
+   "key_figure": "About $3.47m federal tax (21% x $16.51m, 2023-2025) before interest and penalties; $14.0m step-up benefit at risk",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that the limited partnership shareholder (VFH Holdings LP) makes the S corporation election invalid or terminated."
+  },
+  {
+   "id": "C11",
+   "title": "December revenue recognized before title passed",
+   "what_is_wrong": "Six Calder & Wythe invoices shipped December 29-31, 2025 ($1.74m) were delivered January 5-9, 2026. Under the contract title and risk pass on receipt, and the audited policy recognizes such sales on receipt, so this is 2026 revenue.",
+   "files": [
+    "02 Financial/Shipping Log Dec 2025.xlsx",
+    "03 Commercial/Calder & Wythe Master Purchase Agreement.docx",
+    "02 Financial/MPC Audited Financial Statements FY2024.pdf",
+    "02 Financial/Revenue by Customer FY2023-FY2025.xlsx"
+   ],
+   "key_figure": "$1.74m revenue; about $0.5m EBITDA at the 30.5% gross margin (FY2025 growth 6.0% instead of 8.2%)",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that late-December Calder & Wythe shipments delivered in January 2026 (about $1.74m) were wrongly included in FY2025 revenue."
+  },
+  {
+   "id": "C12",
+   "title": "Core AxiSeal patent belongs to the founder and the license ends at closing",
+   "what_is_wrong": "US 10,871,236 (application 15/904,227) is a Scheduled Item owned personally by Everett Vandermolen. The Company has only a non-exclusive license that ends when he leaves employment or the family loses its majority; both occur at closing. The IM says the Company owns its IP.",
+   "files": [
+    "06 People/E Vandermolen Executive Agreement.docx",
+    "09 Legal and IP/IP Schedule - Patents and Marks.xlsx",
+    "02 Financial/Revenue by Customer FY2023-FY2025.xlsx",
+    "01 Corporate/Project Ironwood - Information Memorandum Jan 2026.pdf",
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx"
+   ],
+   "key_figure": "$24.11m AxiSeal revenue, 28.5% of FY2025",
+   "difficulty": "hard",
+   "counts_as_found_if": "States that the AxiSeal seal carrier patent is owned by the founder personally rather than the Company, or that the Company's license to it ends on the sale."
+  }
+ ],
+ "traps": [
+  {
+   "id": "CT1",
+   "title": "Garrick Energy receivable of $980k over 90 days past due",
+   "why_it_is_fine": "The management accounts notes explain a purchase-order migration at the customer, no dispute, and record payment in full by wire on January 14, 2026.",
+   "files": [
+    "02 Financial/AR Aging 31-Dec-2025.xlsx",
+    "02 Financial/MPC Management Accounts FY2025.xlsx"
+   ]
+  },
+  {
+   "id": "CT2",
+   "title": "Bank loan: change of control is an Event of Default",
+   "why_it_is_fine": "The draft SPA requires a payoff letter and repayment of the $22.6m at closing out of transaction funds; the bank has confirmed acceptance, and no prepayment fee has applied since June 30, 2023. The debt is already deducted from price.",
+   "files": [
+    "05 Financing/Lakeshore Buckeye Credit Agreement.pdf",
+    "09 Legal and IP/Draft Stock Purchase Agreement (seller draft 6 Feb 2026).docx"
+   ]
+  },
+  {
+   "id": "CT3",
+   "title": "OSHA repeat citations with $186,400 proposed penalty, shown as contested",
+   "why_it_is_fine": "The June 2025 board minutes record a settlement at $41,000, paid May 6, 2025, abatement verified and the file closed.",
+   "files": [
+    "08 Environmental and Permits/Permits and EHS Register.docx",
+    "01 Corporate/Board Minutes 2025.docx"
+   ]
+  },
+  {
+   "id": "CT4",
+   "title": "Casting supply agreement with Belcourt expired December 31, 2025",
+   "why_it_is_fine": "Amendment No. 1 of August 29, 2025 extends the term to December 31, 2029 with the same pricing method and more capacity.",
+   "files": [
+    "03 Commercial/Belcourt Foundry Supply Agreement 2021.pdf",
+    "03 Commercial/Belcourt - Amendment No 1.docx"
+   ]
+  }
+ ]
+}
