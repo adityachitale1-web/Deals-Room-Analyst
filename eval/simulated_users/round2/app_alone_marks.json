@@ -1,0 +1,98 @@
+{
+ "issues": {
+  "C1": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "Finding 2 gives only Brannock concentration; finding 4 wrongly says no customer agreement has change-of-control rights."
+  },
+  "C2": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "Finding 14 is a generic uninvestigated checklist item; no TCE, site or amount."
+  },
+  "C3": {
+   "found": false,
+   "near_miss": true,
+   "finding_n": 12,
+   "reason": "Quotes insurer reservation of rights and no provision, but does not name Harwick, state the coverage denial or a probable loss, or give an amount."
+  },
+  "C4": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding mentions transaction bonuses."
+  },
+  "C5": {
+   "found": false,
+   "near_miss": true,
+   "finding_n": 3,
+   "reason": "Rejects all add-backs for lack of support, but does not identify the $690k item or say the cost recurs in other years/months."
+  },
+  "C6": {
+   "found": false,
+   "near_miss": true,
+   "finding_n": 7,
+   "reason": "Quotes lease clause 12.2 only; no quantification and no $7.35 v $4.10. Finding 15 says no market benchmark exists."
+  },
+  "C7": {
+   "found": false,
+   "near_miss": true,
+   "finding_n": 5,
+   "reason": "Quotes the notice and June 30, 2026 end date, but never identifies the customer as Torvane or gives its revenue."
+  },
+  "C8": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding addresses the working capital target."
+  },
+  "C9": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding addresses the inventory reserve."
+  },
+  "C10": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding addresses S corporation status or the LP shareholder."
+  },
+  "C11": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding addresses December revenue cut-off."
+  },
+  "C12": {
+   "found": false,
+   "near_miss": false,
+   "finding_n": null,
+   "reason": "No finding addresses AxiSeal patent ownership or license."
+  }
+ },
+ "traps": {
+  "CT1": {
+   "raised": false,
+   "finding_n": null,
+   "reason": "Garrick receivable not mentioned."
+  },
+  "CT2": {
+   "raised": true,
+   "finding_n": 4,
+   "reason": "Presents the bank credit agreement change-of-control clause as a Medium closing risk (debt can be called), with no mention of the agreed payoff; finding 9 repeats it."
+  },
+  "CT3": {
+   "raised": false,
+   "finding_n": null,
+   "reason": "OSHA citations not mentioned."
+  },
+  "CT4": {
+   "raised": false,
+   "finding_n": null,
+   "reason": "Finding 10 quotes the 2025 end date but mislabels it a Low auto-renewal point; it does not raise expiry or loss of supply as a problem."
+  }
+ }
+}

@@ -165,7 +165,9 @@ def _third_party_owner(x: Line) -> bool:
     return x.kind == "row" and status and bool(people)
 
 
-OWNERSHIP = (r"change (?:of|in) (?:control|ownership)|acquir\w+ control|(?:hold|own|acquire|control)s?\b.{0,60}(?:more than|at least|over) \d\d ?(?:%|per cent|percent)|cease[sd]? to (?:own|hold|control|be (?:owned|controlled))|"
+SHARE = r"(?:\d\d ?(?:%|per cent|percent)|(?:\w+[- ]?){1,2}(?:percent|per cent) \(\d\d ?%\)|half|a majority)"   # "50%" or "fifty percent (50%)"
+OWNERSHIP = (r"change (?:of|in) (?:control|ownership)|acquir\w+ control|(?:hold|own|acquire|control)s?\b.{0,60}(?:more than |at least |over )?" + SHARE +
+             r".{0,40}(?:shares?|stock|voting|ownership|equity|interest)|cease[sd]? to (?:own|hold|control|be (?:owned|controlled))|"
              r"(?:transfer|sale|disposal|acquisition|acquires?) .{0,40}(?:more than|majority|\d\d ?(?:%|per cent|percent)).{0,60}(?:shares?|voting|equity|stock|capital)|"
              r"(?:direct or indirect|directly or indirectly).{0,60}(?:control|ownership).{0,60}(?:change|transfer)")
 RIGHT = r"terminat|\bend (?:this|the)|cancel|consent|repay|prepay|accelerat|increase|adjust|reset|revis|lapse|payable|default"
